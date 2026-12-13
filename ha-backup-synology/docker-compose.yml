@@ -1,0 +1,19 @@
+# Eenmalige run (bijv. dagelijks vanuit Synology Taakplanner):
+#   docker compose -f /volume1/docker/homelab-backup/docker-compose.yml run --rm homelab-backup
+services:
+  homelab-backup:
+    build: .
+    image: homelab-backup:latest
+    container_name: homelab-backup
+    env_file: backup.env
+    environment:
+      - REPO_DIR=/repo
+      # /repo is van een NAS-gebruiker, git draait als root: map vertrouwen.
+      - GIT_CONFIG_COUNT=1
+      - GIT_CONFIG_KEY_0=safe.directory
+      - GIT_CONFIG_VALUE_0=*
+    volumes:
+      - /volume1/docker/homelab-backup/repo:/repo
+    restart: "no"
+    # Host-netwerk: anders kan de container github.com niet resolven (DNS via Pi-hole/AdGuard op de NAS).
+    network_mode: host

@@ -1,0 +1,805 @@
+# packages/ems_emhass.yaml  (versie 2.7, 13-12-2026)
+# Nieuw in 2.7:
+#  - EMHASS krijgt de ondergrens ems_soc_min mee (battery_minimum_state_of_charge, runtime-sleutel volgens de EMHASS-
+#    documentatie). Voorheen gold de EMHASS-standaard van 10%: het plan van 13-12 ontlaadde om 19:00 tot 10,2%, terwijl
+#    de sturing bij 15% stopt en onderhoudsladen onder 12% aanspringt. Plan en uitvoering lopen nu gelijk.
+#    Een begin-SOC onder de grens (bijv. 10% 's nachts) mag volgens EMHASS; die houdt hem aan met een waarschuwing.
+#    Verder niets gewijzigd t.o.v. 2.6.
+# Nieuw in 2.6:
+#  - Laden en ontladen worden begrensd op wat de Anker OP DAT MOMENT toelaat. De Anker-integratie (v1.5.1) geeft
+#    de entiteit number..._vermogensbesturing een wisselende bovengrens (attributen max_charge_power en
+#    max_discharge_power, Modbus-register 10036/10038). Home Assistant weigert elke waarde daarboven.
+#    Gemeten 13-12: bij 10% SOC was de laadgrens 2398 W, oplopend naar 2511 W rond 30%, en 3500 W bij 40%.
+#    Het plan vroeg 2800-3500 W: elke opdracht werd geweigerd en de batterij laadde van 04:00 tot 05:00 niet
+#    (716 foutmeldingen tussen 04:00 en 06:59). Bekend probleem bij andere gebruikers (GitHub
+#    anker-charging/ha-anker-solix-official #144, #172, #190; Mediacj/anker-schedule #6). Advies van de makers:
+#    de waarde in de automation zelf begrenzen op het attribuut.
+#    Nu: laadgrens = de laagste van ems_max_laden en max_charge_power (met 50 W marge als de Anker minder dan
+#    3500 W toelaat, omdat de grens per minuut verschuift). Zelfde voor ontladen met max_discharge_power.
+#    Na het afronden op ems_stap_w wordt nooit boven de grens uitgekomen (naar beneden afgerond op de stap).
+#    Is het attribuut onbekend, dan geldt alleen ems_max_laden / ems_max_ontladen zoals voorheen.
+#    Verder niets gewijzigd t.o.v. 2.5.
+# Nieuw in 2.5:
+#  - Morgenprijzen (EnergyZero) worden pas vanaf 14:05 opgehaald (was 13:00). Gemeten 09-12: de prijzen verschenen om 14:00:13;
+#    tussen 13:00 en 14:00 gaf elke poging een foutmelding in het logboek (geen data / timeout) en om 14:00:13 nog een keer HTTP 503
+#    door drukte bij publicatie. Het ophalen blijft elk kwartier doorlopen, dus een mislukte poging wordt vanzelf herhaald.
+#    Verder niets gewijzigd t.o.v. 2.4.
+# Nieuw in 2.4:
+#  - Onderhoudsladen stopt bij 18% in plaats van 25% (keuze 09-12). Starten blijft onder 12%.
+#    Aangepast op drie plekken: de uit-grens van de automation "EMHASS: onderhoudsladen aan/uit" (24.9 -> 17.9, twee keer)
+#    en de laadvoorwaarde in "EMHASS: batterij sturen" (s < 25 -> s < 18). Verder niets gewijzigd t.o.v. 2.3.
+# Nieuw in 2.3:
+#  - Laden uit het net volgt weer het PLANBEDRAG (keuze 09-12), maar met een correctie voor het deel van het uur
+#    dat nog over is. EMHASS rekent elk kwartier alsof er nog een heel uur te gaan is, waardoor het planbedrag per
+#    kwartier krimpt en je met pure plan-volging maar ca. 68% van het geplande per uur laadt (reden voor v1.7).
+#    Nu: laadvermogen = planbedrag x 60 / (60 - minuut waarop het plan is berekend), begrensd op ems_max_laden.
+#    Voorbeeld: plan -750 W, berekend om :15 -> 1000 W; berekend om :45 -> x4. Correctie alleen als het huidige
+#    uur het eerste planpunt is (planpunt 0); bij een plan van een eerder uur is het uur volledig en geldt x1.
+#    Dit vervangt de v1.7-regel "altijd vol vermogen" hieronder.
+# Nieuw in 2.2 (fixes uit een tweede mening, per punt gecontroleerd en waar nodig aangepast):
+#  - Sturing: onderhoudsladen onder 8% gaat voor op het plan (voorheen bleef de accu dan op 0 W omdat ontladen
+#    onder soc_min geblokkeerd is). Zonoverschot laden met hysterese: start bij -150 W, blijft laden tot -50 W.
+#  - Sturing: opdracht opnieuw sturen als de batterij 60 s lang 150 W of meer afwijkt van de opdracht
+#    (niet bij de SOC-grenzen). Afronden op de dichtstbijzijnde stap in plaats van naar beneden.
+#  - Sturing: conditie controleert ook dat sensor.p_batt_forecast bestaat.
+#  - (2.2: laden bleef op vol vermogen; vervangen in 2.3, zie boven)
+#  - Plan berekenen: wacht maximaal 2 minuten tot de invoer klaar is, in plaats van de ronde over te slaan.
+#  - Onderhoudsladen aan/uit: kijkt naar de actuele SOC en draait ook bij de start van HA.
+#  - Plan verouderd: ook als sensor.p_batt_forecast niet bestaat, en zet ems_laatst_gezet op 0.
+# Nieuw in 2.1:
+#  - Morgenprijzen (EnergyZero) worden pas vanaf 13:00 opgehaald. Eerder bestaan ze niet en gaf elke
+#    kwartierronde in de ochtend een foutmelding in het logboek. De sensor kan al tegen een ontbrekende
+#    ez_morgen (default({}, true)) en bewaart eerder opgehaalde uren, dus verder is niets aangepast.
+# Nieuw in 2.0 (gedrag van het Homey-script ems_brein v3.7 nagebouwd):
+#  - A. Slijtagekosten 3 ct per geleverde kWh worden aan EMHASS meegegeven (weight_battery_discharge 0.03),
+#    zodat EMHASS geen bijladen plant dat netto niets oplevert (zoals Homey: slijtage 0,03 euro per kWh).
+#  - B. Een laadronde uit het net START alleen als de SOC lager is dan ems_soc_max min 10 (was min 3).
+#    Een lopende ronde gaat door tot ems_soc_max.
+#  - C. Onderhoudsladen: onder 12% gaat input_boolean.ems_emhass_onderhoud aan. Dan laden op 1500 W tot 18% (v2.4, was 25%),
+#    in het goedkoopste uur binnen 12 uur, of direct onder 8%. Vanaf 18% gaat de schakelaar uit.
+#    Ontladen op een duur moment (volgens het plan) mag altijd, ook direct na onderhoudsladen.
+#  - D. Prijsslot op laden uit het net volgens het plan (binary_sensor.ems_laden_prijs_ok): alleen laden als het
+#    huidige uur hooguit 3 ct (excl. btw) boven het goedkoopste uur zit tussen nu en het eerstvolgende geplande
+#    ontlaaduur. Na ontladen op een duur moment wordt dus niet meteen bijgeladen, maar pas in een goedkoop uur.
+#    Zonoverschot laden valt hier buiten.
+# Nieuw in 1.8:
+#  - Hysterese bij vol laden: een laadronde uit het net START alleen als de SOC lager is dan ems_soc_max min 3
+#    (dus bij 96% of lager als de grens 100% is). Een lopende laadronde gaat gewoon door tot ems_soc_max.
+#    Voorkomt dat de batterij bij elk procent zakken weer op 3500 W gaat laden.
+# Nieuw in 1.7:
+#  - Laden gaat op vol vermogen (ems_max_laden, nu 3500 W) zodra het plan laden vraagt (plan < -drempel).
+#    Voorheen volgde de sturing het planbedrag. Dat bedrag is berekend alsof er nog een heel uur over is, en
+#    krimpt bij elke herberekening (elk kwartier), waardoor de batterij op 08-12 niet verder kwam dan 96%.
+#    Laden stopt nog steeds bij ems_soc_max.
+# Nieuw in 1.6:
+#  - Gratie van "plan verouderd" na herstart/inschakelen van 10 naar 20 minuten: de EMHASS-app is na een
+#    volledige herstart pas na ca. 10 minuten bereikbaar (gemeten 07-12 na de OS-herstart).
+# Nieuw in 1.5:
+#  - "initial:" weg bij ems_emhass_pv_factor, _drempel, _soc_eind, _soc_max, _volg_zon en _eigen_load:
+#    je instellingen blijven nu bewaard na een herstart (voorheen sprong alles terug, ook de Solcast-factor).
+#  - "Plan verouderd" slaat de eerste 20 minuten (v1.6) nadat EMHASS aan is gezet of HA is gestart over
+#    (HA heeft na een herstart even nodig voor het eerste plan), en blijft daarna 3 minuten wachten.
+#  - Beschikbaarheid van ems_emhass_invoer controleert nu detailedHourly (dat gebruikt de pv-berekening echt).
+# Nieuw in 1.4:
+#  - "Plan verouderd" gaat pas af als de voorwaarde 3 minuten achter elkaar waar is (geen valse stop bij herladen)
+#  - Push van deze veiligheid gaat naar notify.mobile_app_jouw_telefoon (was notify.notify = oude telefoon)
+# Nieuw in 1.3:
+#  - Geleerd huisverbruiksprofiel (werkdag en weekend, per uur) in plaats van vaste basislast.
+#    Startprofiel = een algemeen voorbeeldprofiel (W per uur); HA leert daarna je eigen profiel. Elke nacht om 03:30 leert HA bij uit de gisteren gemeten
+#    waarden van sensor.ems_huisverbruik_vermogen (voortschrijdend gemiddelde: werkdag 20%, weekend 35%).
+#  - Maximale SOC voor EMHASS instelbaar (input_number.ems_emhass_soc_max, standaard 100%).
+#  - Correctiefactor zonprognose (Solcast) standaard 0,6 (was 1,0).
+# Nieuw in 1.2:
+#  - Prijzen uit EnergyZero (kale beursprijs), ENTSO-e is de reserve, daarna dezelfde uren van 24 uur eerder
+#  - Vanaf 1-1-2027 automatisch zonder salderen
+#  - Basislast springt niet meer terug na een herstart
+# EMHASS als hoofdbrein. Vervangt NIET de bestanden ems_helpers, ems_bronnen, ems_verbruik en ems_uitvoer:
+# die blijven nodig (sensoren, helpers en het script "EMS batterij zetten").
+# Het regels-brein (ems_brein.yaml + automation "EMS: 2. Regelaar") blijft staan als terugval,
+# maar mag NOOIT tegelijk aan staan met EMHASS (zie de interlock onderaan).
+#
+# Vereist in secrets.yaml (zie secrets.example.yaml):
+#   emhass_bearer: "Bearer <token uit het EMHASS-zijbalkmenu, sleutelicoon>"
+#   energyzero_config_entry: <ID van je EnergyZero-integratie>
+
+input_boolean:
+  ems_emhass_actief:
+    name: EMHASS stuurt de batterij
+    icon: mdi:robot
+  ems_emhass_terugleveren:
+    name: EMHASS mag terugleveren aan het net
+    icon: mdi:transmission-tower-export
+  ems_emhass_volg_zon:
+    name: Zonoverschot direct laden (naast het EMHASS-plan)
+    icon: mdi:solar-power
+  ems_emhass_eigen_load:
+    name: Eigen verbruiksprofiel doorgeven (uit = EMHASS voorspelt zelf)
+    icon: mdi:home-lightning-bolt
+  ems_emhass_onderhoud:
+    name: Onderhoudsladen actief (accu was onder 12%, tot 18%)
+    icon: mdi:battery-heart-variant
+
+# Geleerd huisverbruik per uur (24 waarden in W, gescheiden door puntkommas, uur 0 t/m 23 lokale tijd).
+# Geen "initial": de waarde blijft na een herstart bewaard. Is hij leeg, dan zet de automation
+# "EMHASS: startprofiel zetten" het startprofiel uit Homey.
+input_text:
+  ems_huisprofiel_werkdag:
+    name: Huisverbruik per uur, werkdag (W)
+    min: 0
+    max: 255
+    mode: text
+    icon: mdi:chart-bar
+  ems_huisprofiel_weekend:
+    name: Huisverbruik per uur, weekend (W)
+    min: 0
+    max: 255
+    mode: text
+    icon: mdi:chart-bar
+
+input_number:
+  ems_emhass_basislast:
+    name: EMHASS basislast huis (reserve als het profiel ontbreekt)
+    min: 100
+    max: 5000
+    step: 50
+    unit_of_measurement: W
+    mode: box
+  ems_emhass_pv_factor:
+    name: EMHASS correctiefactor zonprognose (Solcast)
+    min: 0.1
+    max: 5
+    step: 0.05
+    mode: box
+  ems_emhass_drempel:
+    name: EMHASS minimaal planvermogen om te sturen
+    min: 0
+    max: 500
+    step: 10
+    unit_of_measurement: W
+    mode: box
+  ems_emhass_soc_eind:
+    name: EMHASS doel-SOC aan het einde van het plan
+    min: 0
+    max: 100
+    step: 1
+    unit_of_measurement: "%"
+    mode: box
+  ems_emhass_soc_max:
+    name: EMHASS maximale SOC in het plan
+    min: 50
+    max: 100
+    step: 1
+    unit_of_measurement: "%"
+    mode: box
+  # Zodra bekend invullen (incl. btw). Zolang dit 0 is rekent EMHASS met het bedrag van 2026 (0,11085).
+  ems_emhass_energiebelasting_2027:
+    name: EMHASS energiebelasting 2027 incl. btw
+    min: 0
+    max: 0.3
+    step: 0.00001
+    unit_of_measurement: "€/kWh"
+    mode: box
+
+rest_command:
+  emhass_mpc:
+    url: "http://5b918bf2-emhass:5000/action/naive-mpc-optim"
+    method: POST
+    headers:
+      authorization: !secret emhass_bearer
+      content-type: application/json
+    timeout: 240
+    payload: "{{ payload }}"
+  emhass_publish:
+    url: "http://5b918bf2-emhass:5000/action/publish-data"
+    method: POST
+    headers:
+      authorization: !secret emhass_bearer
+      content-type: application/json
+    timeout: 120
+    payload: "{}"
+
+template:
+  # Beursprijzen per uur (excl. btw) van gisteren, vandaag en morgen: [tijdstip, prijs]
+  - triggers:
+      - trigger: time_pattern
+        minutes: "/15"
+      - trigger: homeassistant
+        event: start
+      - trigger: event
+        event_type: event_template_reloaded
+      - trigger: state
+        entity_id: sensor.stroomprijzen_average_electricity_price
+    actions:
+      - action: energyzero.get_energy_prices
+        continue_on_error: true
+        data:
+          config_entry: !secret energyzero_config_entry
+          incl_vat: false
+          price_type: market
+          interval: hour
+          start: "{{ today_at('00:00').strftime('%Y-%m-%d 00:00:00') }}"
+          end: "{{ today_at('00:00').strftime('%Y-%m-%d 23:59:59') }}"
+        response_variable: ez_vandaag
+      # Morgen pas ophalen vanaf 14:05 (eerder zijn de prijzen er niet en geeft EnergyZero een foutmelding)
+      - if:
+          - condition: template
+            value_template: "{{ now() >= today_at('14:05') }}"
+        then:
+          - action: energyzero.get_energy_prices
+            continue_on_error: true
+            data:
+              config_entry: !secret energyzero_config_entry
+              incl_vat: false
+              price_type: market
+              interval: hour
+              start: "{{ (today_at('12:00') + timedelta(days=1)).strftime('%Y-%m-%d 00:00:00') }}"
+              end: "{{ (today_at('12:00') + timedelta(days=1)).strftime('%Y-%m-%d 23:59:59') }}"
+            response_variable: ez_morgen
+    sensor:
+      - name: "EMS prijzen markt"
+        unique_id: ems_prijzen_markt
+        # Status = aantal uren dat EnergyZero bij de laatste ophaling gaf (24 tot 14:05, daarna normaal 48)
+        state: >
+          {% set a = (ez_vandaag | default({}, true)).get('prices', []) %}
+          {% set b = (ez_morgen | default({}, true)).get('prices', []) %}
+          {{ a | length + b | length }}
+        attributes:
+          uren: >
+            {% set grens = (today_at('00:00') | as_timestamp) - 90000 %}
+            {% set ns = namespace(l=[], uit=[]) %}
+            {# 1. reserve: ENTSO-e all-in terugrekenen naar beursprijs #}
+            {# AANPASSEN: 0.13069 = vaste opslag in de all-in prijs (energiebelasting + inkoopvergoeding, incl. btw) van het eigen contract #}
+            {% for naam in ['prices_today', 'prices_tomorrow'] %}
+              {% for p in state_attr('sensor.stroomprijzen_average_electricity_price', naam) or [] %}
+                {% set ns.l = ns.l + [[as_timestamp(p.time) | int, ((p.price | float - 0.13069) / 1.21) | round(6)]] %}
+              {% endfor %}
+            {% endfor %}
+            {# 2. eerder opgeslagen uren #}
+            {% if this is defined and this is not none %}
+              {% set ns.l = ns.l + (this.attributes.get('uren') or []) | list %}
+            {% endif %}
+            {# 3. EnergyZero wint #}
+            {% for antwoord in [ez_vandaag | default({}, true), ez_morgen | default({}, true)] %}
+              {% for p in antwoord.get('prices', []) %}
+                {% set ns.l = ns.l + [[as_timestamp(p.timestamp) | int, p.price | float | round(6)]] %}
+              {% endfor %}
+            {% endfor %}
+            {% for t, m in dict(ns.l).items() | sort %}
+              {% if t >= grens %}{% set ns.uit = ns.uit + [[t, m]] %}{% endif %}
+            {% endfor %}
+            {{ ns.uit }}
+
+  - sensor:
+      # Alle invoerlijsten voor EMHASS, uur voor uur, startend bij het huidige uur.
+      # De status is het aantal beschikbare uren; de lijsten staan in de attributen.
+      - name: "EMS EMHASS invoer"
+        unique_id: ems_emhass_invoer
+        availability: >
+          {% set d = dict(state_attr('sensor.ems_prijzen_markt', 'uren') or []) %}
+          {% set nu = (now().timestamp() // 3600 * 3600) | int %}
+          {% set ns = namespace(n=0) %}
+          {% for h in range(24) %}
+            {% set t = nu + h * 3600 %}
+            {% if t in d or (t - 86400) in d %}{% set ns.n = ns.n + 1 %}{% endif %}
+          {% endfor %}
+          {{ ns.n == 24 and (state_attr('sensor.solcast_pv_forecast_voorspelling_vandaag', 'detailedHourly') or []) | length > 0 }}
+        state: >
+          24
+        attributes:
+          morgen_geschat: >
+            {% set d = dict(state_attr('sensor.ems_prijzen_markt', 'uren') or []) %}
+            {% set nu = (now().timestamp() // 3600 * 3600) | int %}
+            {% set ns = namespace(geschat=false) %}
+            {% for h in range(24) %}
+              {% if (nu + h * 3600) not in d %}{% set ns.geschat = true %}{% endif %}
+            {% endfor %}
+            {{ ns.geschat }}
+          prijs_in: >
+            {% set d = dict(state_attr('sensor.ems_prijzen_markt', 'uren') or []) %}
+            {% set nu = (now().timestamp() // 3600 * 3600) | int %}
+            {% set eb27 = states('input_number.ems_emhass_energiebelasting_2027') | float(0) %}
+            {% set eb27 = eb27 if eb27 > 0.01 else 0.11085 %}
+            {% set ns = namespace(l=[]) %}
+            {% for h in range(24) %}
+              {% set t = nu + h * 3600 %}
+              {% set m = d.get(t, d.get(t - 86400)) %}
+              {% if m is not none %}
+                {% set oud = (t | timestamp_custom('%Y') | int) < 2027 %}
+                {# afnemen: beursprijs + btw + energiebelasting + inkoopvergoeding #}
+                {# AANPASSEN: 0.11085 = energiebelasting 2026 per kWh incl. btw; 0.01989 (2026) en 0.01936 (2027) = inkoopvergoeding van de eigen leverancier #}
+                {% set prijs = m * 1.21 + (0.11085 + 0.01989 if oud else eb27 + 0.01936) %}
+                {% set ns.l = ns.l + [prijs | round(4)] %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.l }}
+          prijs_uit: >
+            {% set d = dict(state_attr('sensor.ems_prijzen_markt', 'uren') or []) %}
+            {% set nu = (now().timestamp() // 3600 * 3600) | int %}
+            {% set eb27 = states('input_number.ems_emhass_energiebelasting_2027') | float(0) %}
+            {% set eb27 = eb27 if eb27 > 0.01 else 0.11085 %}
+            {% set ns = namespace(l=[]) %}
+            {% for h in range(24) %}
+              {% set t = nu + h * 3600 %}
+              {% set m = d.get(t, d.get(t - 86400)) %}
+              {% if m is not none %}
+                {% set oud = (t | timestamp_custom('%Y') | int) < 2027 %}
+                {# terugleveren: 2026 met jaarsaldering van de energiebelasting, vanaf 2027 zonder #}
+                {# AANPASSEN: 0.01199 (2026) en 0.01549 (2027) = terugleverkosten per kWh van de eigen leverancier #}
+                {% set prijs = m - 0.01199 + 0.11085 if oud else m - 0.01549 %}
+                {% set ns.l = ns.l + [prijs | round(4)] %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.l }}
+          pv: >
+            {% set factor = states('input_number.ems_emhass_pv_factor') | float(1) %}
+            {% set ns = namespace(uren=[]) %}
+            {% for sens in ['sensor.solcast_pv_forecast_voorspelling_vandaag', 'sensor.solcast_pv_forecast_voorspelling_morgen'] %}
+              {% set df = state_attr(sens, 'detailedHourly') or [] %}
+              {% set k = namespace(dag=[]) %}
+              {% for u in range(24) %}
+                {% set k.dag = k.dag + [0] %}
+              {% endfor %}
+              {% for it in df %}
+                {% set uur = as_datetime(it.period_start).hour %}
+                {% set k.dag = k.dag[:uur] + [((it.pv_estimate | float(0)) * 1000 * factor) | round(0)] + k.dag[uur + 1:] %}
+              {% endfor %}
+              {% set ns.uren = ns.uren + k.dag %}
+            {% endfor %}
+            {{ ns.uren[now().hour:now().hour + 24] }}
+          # Huisverbruik per uur voor de komende 24 uur: geleerd profiel (werkdag of weekend per uur).
+          # Ontbreekt het profiel, dan de vaste basislast.
+          load: >
+            {% set nu = now().replace(minute=0, second=0, microsecond=0) %}
+            {% set basis = states('input_number.ems_emhass_basislast') | float(1600) %}
+            {% set w = states('input_text.ems_huisprofiel_werkdag').split(';') | map('float', 0) | list %}
+            {% set e = states('input_text.ems_huisprofiel_weekend').split(';') | map('float', 0) | list %}
+            {% set ns = namespace(l=[]) %}
+            {% for h in range(24) %}
+              {% set t = nu + timedelta(hours=h) %}
+              {% set prof = e if t.weekday() >= 5 else w %}
+              {% set v = prof[t.hour] if prof | length == 24 else basis %}
+              {% set ns.l = ns.l + [[v, 100] | max | round(0)] %}
+            {% endfor %}
+            {{ ns.l }}
+          load_bron: >
+            {{ 'geleerd profiel' if states('input_text.ems_huisprofiel_werkdag').split(';') | length == 24
+                                  and states('input_text.ems_huisprofiel_weekend').split(';') | length == 24
+               else 'basislast' }}
+          pv_factor: >
+            {{ states('input_number.ems_emhass_pv_factor') | float(1) }}
+
+      # Het vermogen dat EMHASS NU wil (W, + ontladen, - laden).
+      # EMHASS zet de tijdlabels in het gepubliceerde plan een uur te laat. Daarom lezen we niet de status van
+      # sensor.p_batt_forecast, maar het punt in de planlijst dat bij het huidige uur hoort:
+      # punt 0 = het uur waarin het plan is berekend, punt 1 = het uur erna, enzovoort.
+      - name: "EMS EMHASS plan nu"
+        unique_id: ems_emhass_plan_nu
+        unit_of_measurement: W
+        device_class: power
+        availability: >
+          {% set l = state_attr('sensor.p_batt_forecast', 'battery_scheduled_power') %}
+          {% set t = states.sensor.p_batt_forecast.last_reported if states.sensor.p_batt_forecast is not none else none %}
+          {{ l is not none and l is not string and l | length > 0 and t is not none
+             and ((now().hour - as_local(t).hour) % 24) < (l | length) }}
+        state: >
+          {% set l = state_attr('sensor.p_batt_forecast', 'battery_scheduled_power') %}
+          {% set t = states.sensor.p_batt_forecast.last_reported %}
+          {% set idx = (now().hour - as_local(t).hour) % 24 %}
+          {{ l[idx].p_batt_forecast | float(0) }}
+        attributes:
+          planpunt: >
+            {% set t = states.sensor.p_batt_forecast.last_reported %}
+            {{ (now().hour - as_local(t).hour) % 24 }}
+          plan_berekend_om: >
+            {{ as_local(states.sensor.p_batt_forecast.last_reported).strftime('%H:%M:%S') }}
+
+  # Prijsslot: mag er nu uit het net geladen worden? Alleen als het huidige uur niet meer dan 3 ct (excl. btw)
+  # duurder is dan het goedkoopste uur tussen nu en het eerstvolgende geplande ontlaaduur (zonder gepland ontladen:
+  # de komende 24 uur). Laden is immers alleen nuttig VOOR het ontladen. Onbekende prijs = niet blokkeren.
+  - binary_sensor:
+      - name: "EMS laden prijs ok"
+        unique_id: ems_laden_prijs_ok
+        state: >
+          {% set d = dict(state_attr('sensor.ems_prijzen_markt', 'uren') or []) %}
+          {% set l = state_attr('sensor.p_batt_forecast', 'battery_scheduled_power') or [] %}
+          {% set idx = state_attr('sensor.ems_emhass_plan_nu', 'planpunt') | int(0) %}
+          {% set drempel = states('input_number.ems_emhass_drempel') | float(100) %}
+          {% set nu_t = (now().timestamp() // 3600 * 3600) | int %}
+          {% set ns = namespace(laagste=999, nu_p=none, n=24) %}
+          {% if l is not string %}
+            {% for i in range(idx, l | length) %}
+              {% if ns.n == 24 and (l[i].p_batt_forecast | float(0)) > drempel %}
+                {% set ns.n = [i - idx, 1] | max %}
+              {% endif %}
+            {% endfor %}
+          {% endif %}
+          {% for h in range(ns.n) %}
+            {% set m = d.get(nu_t + h * 3600) %}
+            {% if m is not none %}
+              {% if h == 0 %}{% set ns.nu_p = m %}{% endif %}
+              {% set ns.laagste = [ns.laagste, m] | min %}
+            {% endif %}
+          {% endfor %}
+          {{ ns.nu_p is none or ns.nu_p <= ns.laagste + 0.03 }}
+
+automation:
+  # 0a. Startprofiel zetten als het geleerde profiel nog leeg of kapot is (eerste keer, of na een fout)
+  - id: ems_emhass_profiel_zaaien
+    alias: "EMHASS: startprofiel zetten"
+    mode: single
+    triggers:
+      - trigger: homeassistant
+        event: start
+      - trigger: event
+        event_type: automation_reloaded
+    actions:
+      - delay: "00:00:30"
+      - if:
+          - condition: template
+            value_template: "{{ states('input_text.ems_huisprofiel_werkdag').split(';') | length != 24 }}"
+        then:
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.ems_huisprofiel_werkdag
+            data:
+              value: "350;320;300;300;300;320;600;900;800;600;550;600;650;600;550;600;800;1200;1400;1300;1100;900;600;400"
+      - if:
+          - condition: template
+            value_template: "{{ states('input_text.ems_huisprofiel_weekend').split(';') | length != 24 }}"
+        then:
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.ems_huisprofiel_weekend
+            data:
+              value: "350;320;300;300;300;300;400;600;900;1000;1000;1100;1100;1000;900;900;1000;1300;1400;1300;1100;900;700;450"
+
+  # 0b. Elke nacht het profiel bijleren uit het gemeten huisverbruik van gisteren
+  - id: ems_emhass_profiel_leren
+    alias: "EMHASS: huisverbruik leren (elke nacht)"
+    mode: single
+    triggers:
+      - trigger: time
+        at: "03:30:00"
+    actions:
+      - action: recorder.get_statistics
+        data:
+          start_time: "{{ (today_at('00:00') - timedelta(days=1)).isoformat() }}"
+          end_time: "{{ today_at('00:00').isoformat() }}"
+          statistic_ids:
+            - sensor.ems_huisverbruik_vermogen
+          period: hour
+          types:
+            - mean
+        response_variable: stat
+      - variables:
+          weekend: "{{ (today_at('00:00') - timedelta(days=1)).weekday() >= 5 }}"
+          helper: "{{ 'input_text.ems_huisprofiel_weekend' if weekend else 'input_text.ems_huisprofiel_werkdag' }}"
+          nieuw: >
+            {% set alpha = 0.35 if weekend else 0.2 %}
+            {% set oud = states(helper).split(';') | map('float', 0) | list %}
+            {% set rijen = stat.statistics.get('sensor.ems_huisverbruik_vermogen', []) %}
+            {% set ns = namespace(p=[]) %}
+            {% for r in rijen %}
+              {% if r.mean is number %}
+                {% set ns.p = ns.p + [[as_local(as_datetime(r.start)).hour, r.mean]] %}
+              {% endif %}
+            {% endfor %}
+            {% set d = dict(ns.p) %}
+            {% if oud | length != 24 or d | length < 20 %}
+              nee
+            {% else %}
+              {% set u = namespace(l=[]) %}
+              {% for h in range(24) %}
+                {% set m = d.get(h) %}
+                {% if m is not none and 100 <= m <= 8000 %}
+                  {% set u.l = u.l + [(oud[h] * (1 - alpha) + m * alpha) | round(0) | int] %}
+                {% else %}
+                  {% set u.l = u.l + [oud[h] | round(0) | int] %}
+                {% endif %}
+              {% endfor %}
+              {{ u.l | join(';') }}
+            {% endif %}
+      - if:
+          - condition: template
+            value_template: "{{ (nieuw | string | trim) != 'nee' and (nieuw | string | trim).split(';') | length == 24 }}"
+        then:
+          - action: input_text.set_value
+            target:
+              entity_id: "{{ helper }}"
+            data:
+              value: "{{ nieuw | string | trim }}"
+          - action: logbook.log
+            data:
+              name: EMHASS huisverbruik leren
+              message: "{{ 'weekend' if weekend else 'werkdag' }}profiel bijgewerkt met de metingen van gisteren"
+        else:
+          - action: logbook.log
+            data:
+              name: EMHASS huisverbruik leren
+              message: "Niet bijgewerkt: te weinig gegevens van gisteren of het profiel is ongeldig"
+
+  # 1. Elk kwartier: EMHASS een nieuw plan laten rekenen en publiceren
+  - id: ems_emhass_rekenen
+    alias: "EMHASS: plan berekenen (elk kwartier)"
+    mode: single
+    triggers:
+      - trigger: time_pattern
+        minutes: "/15"
+      - trigger: homeassistant
+        event: start
+    actions:
+      - delay: "00:00:20"
+      - wait_template: >
+          {{ is_number(states('sensor.ems_emhass_invoer'))
+             and states('sensor.ems_emhass_invoer') | int(0) >= 24
+             and is_number(states('sensor.ems_batterij_soc')) }}
+        timeout: "00:02:00"
+        continue_on_timeout: false
+      - action: rest_command.emhass_mpc
+        continue_on_error: true
+        data:
+          payload: >
+            {% set inv = 'sensor.ems_emhass_invoer' %}
+            {% set d = {
+              "pv_power_forecast": state_attr(inv, 'pv')[:24],
+              "load_cost_forecast": state_attr(inv, 'prijs_in')[:24],
+              "prod_price_forecast": state_attr(inv, 'prijs_uit')[:24],
+              "prediction_horizon": 24,
+              "soc_init": (states('sensor.ems_batterij_soc') | float(50) / 100) | round(3),
+              "soc_final": (states('input_number.ems_emhass_soc_eind') | float(25) / 100) | round(3),
+              "battery_maximum_state_of_charge": (states('input_number.ems_emhass_soc_max') | float(100) / 100) | round(3),
+              "battery_minimum_state_of_charge": (states('input_number.ems_soc_min') | float(15) / 100) | round(3),
+              "weight_battery_discharge": 0.03
+            } %}
+            {% if is_state('input_boolean.ems_emhass_eigen_load', 'on') %}
+              {% set d = dict(d, load_power_forecast=state_attr(inv, 'load')[:24]) %}
+            {% endif %}
+            {{ d | tojson }}
+      - delay: "00:00:05"
+      - action: rest_command.emhass_publish
+        continue_on_error: true
+
+  # 2. Elke 15 seconden: het plan omzetten in een opdracht aan de batterij
+  - id: ems_emhass_stuur
+    alias: "EMHASS: batterij sturen"
+    mode: single
+    triggers:
+      - trigger: time_pattern
+        seconds: "/15"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.ems_emhass_actief
+        state: "on"
+      - condition: state
+        entity_id: input_boolean.ems_actief
+        state: "off"
+      - condition: state
+        entity_id: input_boolean.ems_droogloop
+        state: "off"
+      - condition: template
+        value_template: >
+          {{ is_number(states('sensor.ems_emhass_plan_nu'))
+             and is_number(states('sensor.ems_batterij_soc'))
+             and is_number(states('sensor.ems_net_vermogen'))
+             and states.sensor.p_batt_forecast is not none
+             and (now() - states.sensor.p_batt_forecast.last_reported).total_seconds() < 1800 }}
+    actions:
+      - variables:
+          batt: "{{ states('sensor.ems_batterij_vermogen') | float(0) }}"
+          soc: "{{ states('sensor.ems_batterij_soc') | float(0) }}"
+          soc_min: "{{ states('input_number.ems_soc_min') | float(20) }}"
+          soc_max: "{{ states('input_number.ems_soc_max') | float(95) }}"
+          laatst: "{{ states('input_number.ems_laatst_gezet') | float(0) }}"
+          seconden: "{{ (now().timestamp() - as_timestamp(states('input_datetime.ems_laatst_verzonden'), 0)) | int(99999) }}"
+          doel: >
+            {% set plan = states('sensor.ems_emhass_plan_nu') | float(0) %}
+            {% set net = states('sensor.ems_net_vermogen') | float(0) %}
+            {% set b = batt | float(0) %}
+            {% set s = soc | float(0) %}
+            {% set s_min = soc_min | float(20) %}
+            {% set s_max = soc_max | float(95) %}
+            {% set huis = net + b %}
+            {% set drempel = states('input_number.ems_emhass_drempel') | float(100) %}
+            {% set setpunt = states('input_number.ems_netsetpunt') | float(20) %}
+            {# v2.6: begrenzen op wat de Anker nu toelaat (attributen van de vermogensbesturing) #}
+            {% set pc = 'number.anker_solix_solarbank_max_ac_vermogensbesturing' %}
+            {% set mc = state_attr(pc, 'max_charge_power') %}
+            {% set md = state_attr(pc, 'max_discharge_power') %}
+            {% set maxl = states('input_number.ems_max_laden') | float(800) %}
+            {% set maxd = states('input_number.ems_max_ontladen') | float(800) %}
+            {% if is_number(mc) and mc | float(0) > 0 %}
+              {% set maxl = [maxl, mc | float if mc | float >= 3500 else mc | float - 50] | min %}
+            {% endif %}
+            {% if is_number(md) and md | float(0) > 0 %}
+              {% set maxd = [maxd, md | float if md | float >= 3500 else md | float - 50] | min %}
+            {% endif %}
+            {% set maxl = [maxl, 0] | max %}
+            {% set maxd = [maxd, 0] | max %}
+            {% set stap = [states('input_number.ems_stap_w') | float(100), 1] | max %}
+            {% set onderhoud = is_state('input_boolean.ems_emhass_onderhoud', 'on') %}
+            {% set laadt = laatst | float(0) < 0 %}
+            {% set d = dict(state_attr('sensor.ems_prijzen_markt', 'uren') or []) %}
+            {% set nu_t = (now().timestamp() // 3600 * 3600) | int %}
+            {% set ns = namespace(laagste=999, nu_p=none) %}
+            {% for h in range(12) %}
+              {% set m = d.get(nu_t + h * 3600) %}
+              {% if m is not none %}
+                {% if h == 0 %}{% set ns.nu_p = m %}{% endif %}
+                {% set ns.laagste = [ns.laagste, m] | min %}
+              {% endif %}
+            {% endfor %}
+            {% set goedkoop = ns.nu_p is not none and ns.nu_p <= ns.laagste + 0.004 %}
+            {% if onderhoud and s < 8 %}
+              {% set w = 0 - ([1500, maxl] | min) %}
+            {% elif plan > drempel %}
+              {% set w = plan if is_state('input_boolean.ems_emhass_terugleveren', 'on') else (huis - setpunt) %}
+              {% set w = [[w, maxd] | min, 0] | max %}
+            {% elif plan < 0 - drempel %}
+              {% set prijs_ok = not is_state('binary_sensor.ems_laden_prijs_ok', 'off') %}
+              {# planbedrag volgen, gecorrigeerd voor het deel van het uur dat nog over was bij het berekenen #}
+              {% set t0 = states.sensor.p_batt_forecast.last_reported %}
+              {% set m0 = as_local(t0).minute if t0 is not none else 0 %}
+              {% set pp = state_attr('sensor.ems_emhass_plan_nu', 'planpunt') | int(1) %}
+              {% set rest = 60 - m0 if pp == 0 else 60 %}
+              {% set w = [plan * 60 / rest, 0 - maxl] | max if (prijs_ok and (laadt or s < s_max - 10)) else 0 %}
+            {% elif onderhoud and s < 18 and goedkoop %}
+              {% set w = 0 - ([1500, maxl] | min) %}
+            {% elif is_state('input_boolean.ems_emhass_volg_zon', 'on') and (huis < -150 or (laadt and huis < -50)) %}
+              {% set w = [huis, 0 - maxl] | max %}
+            {% else %}
+              {% set w = 0 %}
+            {% endif %}
+            {% if s <= s_min and w > 0 %}{% set w = 0 %}{% endif %}
+            {% if s >= s_max and w < 0 %}{% set w = 0 %}{% endif %}
+            {% set r = ((w / stap) | round(0) | int * stap) | int %}
+            {# v2.6: na afronden nooit boven de grens van de Anker #}
+            {% if r < 0 - maxl %}{% set r = 0 - ((maxl / stap) | int * stap) | int %}{% endif %}
+            {% if r > maxd %}{% set r = ((maxd / stap) | int * stap) | int %}{% endif %}
+            {{ r }}
+          sturen: >
+            {% set d = doel | float(0) %}
+            {% set l = laatst | float(0) %}
+            {% set b = batt | float(0) %}
+            {% set s = soc | float(0) %}
+            {% set afwijking = seconden | int(0) >= 60
+               and (b - d) | abs >= 150
+               and not (d < 0 and s >= soc_max | float(100) - 1)
+               and not (d > 0 and s <= soc_min | float(20) + 1) %}
+            {{ (d - l) | abs >= 50
+               or (d == 0 and l != 0)
+               or (d != 0 and l == 0)
+               or (d * l < 0)
+               or seconden | int(0) >= 900
+               or afwijking }}
+      - if:
+          - condition: template
+            value_template: "{{ sturen }}"
+        then:
+          - action: script.ems_batterij_zet
+            data:
+              vermogen: "{{ doel | float(0) }}"
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.ems_laatst_gezet
+            data:
+              value: "{{ doel | float(0) }}"
+          - action: input_datetime.set_datetime
+            target:
+              entity_id: input_datetime.ems_laatst_verzonden
+            data:
+              timestamp: "{{ now().timestamp() }}"
+
+  # 2b. Onderhoudsladen: aan onder 12%, uit vanaf 18% (v2.4; Homey v3.7 gebruikte 25%)
+  - id: ems_emhass_onderhoud
+    alias: "EMHASS: onderhoudsladen aan/uit"
+    mode: single
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.ems_batterij_soc
+        below: 12
+      - trigger: numeric_state
+        entity_id: sensor.ems_batterij_soc
+        above: 17.9
+      - trigger: homeassistant
+        event: start
+    conditions:
+      - condition: template
+        value_template: "{{ is_number(states('sensor.ems_batterij_soc')) }}"
+    actions:
+      - choose:
+          - conditions:
+              - condition: numeric_state
+                entity_id: sensor.ems_batterij_soc
+                below: 12
+            sequence:
+              - action: input_boolean.turn_on
+                target:
+                  entity_id: input_boolean.ems_emhass_onderhoud
+          - conditions:
+              - condition: numeric_state
+                entity_id: sensor.ems_batterij_soc
+                above: 17.9
+            sequence:
+              - action: input_boolean.turn_off
+                target:
+                  entity_id: input_boolean.ems_emhass_onderhoud
+
+  # 3. Veiligheid: plan te oud -> batterij in rust en EMHASS uit, met melding
+  - id: ems_emhass_plan_oud
+    alias: "EMHASS: plan verouderd, batterij in rust"
+    mode: single
+    triggers:
+      - trigger: template
+        value_template: >
+          {% set s = states.sensor.p_batt_forecast %}
+          {{ is_state('input_boolean.ems_emhass_actief', 'on')
+             and (now() - states.input_boolean.ems_emhass_actief.last_changed).total_seconds() > 1200
+             and (not is_number(states('sensor.ems_emhass_plan_nu'))
+                  or s is none
+                  or (now() - s.last_reported).total_seconds() > 2400) }}
+        for: "00:03:00"
+    actions:
+      - action: script.ems_batterij_zet
+        data:
+          vermogen: 0
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.ems_laatst_gezet
+        data:
+          value: 0
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.ems_emhass_actief
+      - action: persistent_notification.create
+        data:
+          title: "EMHASS-plan verouderd"
+          message: "Er is 40 minuten geen vers EMHASS-plan. De batterij staat in rust en EMHASS is uitgezet. Zet in Homey ems_homey_actief op Ja als je wilt dat Homey het overneemt."
+      - action: notify.mobile_app_jouw_telefoon
+        continue_on_error: true
+        data:
+          title: "EMHASS-plan verouderd"
+          message: "Batterij in rust. Zet in Homey ems_homey_actief op Ja om het over te nemen."
+
+  # 4. Interlock: nooit regels-brein en EMHASS tegelijk
+  - id: ems_emhass_interlock
+    alias: "EMHASS: interlock met het regels-brein"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id:
+          - input_boolean.ems_actief
+          - input_boolean.ems_emhass_actief
+        to: "on"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.ems_actief
+        state: "on"
+      - condition: state
+        entity_id: input_boolean.ems_emhass_actief
+        state: "on"
+    actions:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.ems_emhass_actief
+      - action: persistent_notification.create
+        data:
+          title: "EMHASS uitgezet (interlock)"
+          message: "EMS actief (regels-brein) en EMHASS stonden allebei aan. Alleen het regels-brein is gebleven. Zet eerst EMS actief uit als je EMHASS wilt gebruiken."
+
+  # 5. Uitzetten van EMHASS -> batterij direct in rust
+  - id: ems_emhass_uit
+    alias: "EMHASS: uitzetten, batterij in rust"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.ems_emhass_actief
+        to: "off"
+    actions:
+      - action: script.ems_batterij_zet
+        data:
+          vermogen: 0
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.ems_laatst_gezet
+        data:
+          value: 0

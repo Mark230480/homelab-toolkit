@@ -1,0 +1,90 @@
+blueprint:
+  name: Lamp tijdelijk vol aan, daarna terug naar de vorige stand
+  description: >-
+    Zet een of meer lampen een paar minuten op vol licht als er iets gebeurt
+    (deur open, iemand komt thuis, deurbel), en zet ze daarna precies terug
+    zoals ze stonden: uit, gedimd of in een kleur.
+
+    Turns one or more lights to full brightness for a few minutes when
+    something happens, then restores their exact previous state.
+  domain: automation
+  author: homelab-toolkit
+  source_url: https://github.com/Mark230480/homelab-toolkit/blob/main/blueprints/automation/homelab-toolkit/lamp_tijdelijk_vol.yaml
+  input:
+    trigger_entity:
+      name: Wat start het? / Trigger entity
+      description: >-
+        Bijvoorbeeld een deursensor, een slot, een persoon of de deurbel.
+      selector:
+        entity: {}
+    trigger_to:
+      name: Naar welke stand? / To state
+      description: >-
+        De stand waarbij de lamp aan moet. Voorbeelden: on (sensor),
+        unlocked of open (slot), home (persoon).
+      default: "on"
+      selector:
+        text: {}
+    lights:
+      name: Lampen / Lights
+      selector:
+        entity:
+          domain: light
+          multiple: true
+    brightness:
+      name: Helderheid / Brightness
+      default: 100
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+    duration:
+      name: Hoe lang? / Duration
+      default: 3
+      selector:
+        number:
+          min: 1
+          max: 60
+          unit_of_measurement: min
+    only_when_dark:
+      name: Alleen als het donker is / Only after sunset
+      default: true
+      selector:
+        boolean: {}
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input trigger_entity
+    to: !input trigger_to
+
+variables:
+  only_dark: !input only_when_dark
+  snapshot_id: "{{ 'lamp_tijdelijk_' ~ this.entity_id.split('.')[1] }}"
+
+conditions:
+  - condition: template
+    value_template: "{{ not only_dark or is_state('sun.sun', 'below_horizon') }}"
+
+actions:
+  # 1. Huidige stand van de lampen onthouden
+  - action: scene.create
+    data:
+      scene_id: "{{ snapshot_id }}"
+      snapshot_entities: !input lights
+  # 2. Vol licht
+  - action: light.turn_on
+    target:
+      entity_id: !input lights
+    data:
+      brightness_pct: !input brightness
+  # 3. Wachten
+  - delay:
+      minutes: !input duration
+  # 4. Terug naar de onthouden stand
+  - action: scene.turn_on
+    target:
+      entity_id: "scene.{{ snapshot_id }}"

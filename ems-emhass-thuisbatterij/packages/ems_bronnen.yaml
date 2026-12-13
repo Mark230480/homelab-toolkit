@@ -1,0 +1,118 @@
+# packages/ems_bronnen.yaml
+# "Vertaallaag": hier koppel je ALLE externe sensoren aan vaste EMS-namen.
+# Alleen in dit bestand pas je entiteit-ID's aan als een integratie verandert.
+# Geel = controleer/vervang door jouw entiteit-ID (te vinden in Ontwikkelaarstools > Statussen).
+
+template:
+  - sensor:
+      # ---------- PRIJZEN ----------
+      - name: "EMS prijs inkoop"
+        unique_id: ems_prijs_inkoop
+        unit_of_measurement: "€/kWh"
+        state_class: measurement
+        availability: "{{ is_number(states('sensor.electricity_price_current_market_price')) }}"
+        state: >
+          {{ (states('sensor.electricity_price_current_market_price') | float(0)
+              + states('input_number.ems_opslag_inkoop') | float(0)) | round(4) }}
+
+      - name: "EMS prijs max vandaag"
+        unique_id: ems_prijs_max_vandaag
+        unit_of_measurement: "€/kWh"
+        state_class: measurement
+        availability: "{{ is_number(states('sensor.electricity_price_maximum_market_price')) }}"
+        state: >
+          {{ (states('sensor.electricity_price_maximum_market_price') | float(0)
+              + states('input_number.ems_opslag_inkoop') | float(0)) | round(4) }}
+
+      - name: "EMS prijs rang"
+        unique_id: ems_prijs_rang
+        state_class: measurement
+        availability: "{{ is_number(states('sensor.electricity_price_market_periods_priced_equal_or_lower')) }}"
+        state: "{{ states('sensor.electricity_price_market_periods_priced_equal_or_lower') | int(0) }}"
+
+      - name: "EMS prijs teruglever"
+        unique_id: ems_prijs_teruglever
+        unit_of_measurement: "€/kWh"
+        state_class: measurement
+        availability: "{{ is_number(states('sensor.electricity_price_current_market_price')) }}"
+        state: >
+          {{ ((states('sensor.electricity_price_current_market_price') | float(0) / 1.21)
+              - states('input_number.ems_terugleverkosten') | float(0)) | round(4) }}
+
+      # ---------- NET, ZON ----------
+      - name: "EMS net vermogen"
+        unique_id: ems_net_vermogen
+        unit_of_measurement: W
+        device_class: power
+        state_class: measurement
+        availability: "{{ is_number(states('sensor.p1_meter_power')) }}"
+        state: "{{ states('sensor.p1_meter_power') | float(0) }}"
+
+      - name: "EMS pv vermogen"
+        unique_id: ems_pv_vermogen
+        unit_of_measurement: W
+        device_class: power
+        state_class: measurement
+        availability: "{{ is_number(states('sensor.solaredge_ac_power')) }}"
+        state: "{{ states('sensor.solaredge_ac_power') | float(0) }}"
+
+      - name: "EMS pv forecast rest vandaag"
+        unique_id: ems_pv_forecast_rest_vandaag
+        unit_of_measurement: kWh
+        availability: >
+          {{ is_number(states('sensor.energy_production_today_remaining'))
+             and is_number(states('sensor.energy_production_today_remaining_2'))
+             and is_number(states('sensor.solar_production_forecast_geschatte_energieproductie_resterend_vandaag')) }}
+        state: >
+          {{ (states('sensor.energy_production_today_remaining') | float(0)
+              + states('sensor.energy_production_today_remaining_2') | float(0)
+              + states('sensor.solar_production_forecast_geschatte_energieproductie_resterend_vandaag') | float(0)) | round(2) }}
+
+      - name: "EMS pv forecast morgen"
+        unique_id: ems_pv_forecast_morgen
+        unit_of_measurement: kWh
+        availability: >
+          {{ is_number(states('sensor.energy_production_tomorrow'))
+             and is_number(states('sensor.energy_production_tomorrow_2'))
+             and is_number(states('sensor.solar_production_forecast_geschatte_energieproductie_morgen')) }}
+        state: >
+          {{ (states('sensor.energy_production_tomorrow') | float(0)
+              + states('sensor.energy_production_tomorrow_2') | float(0)
+              + states('sensor.solar_production_forecast_geschatte_energieproductie_morgen') | float(0)) | round(2) }}
+
+      # ---------- BATTERIJ ----------
+      - name: "EMS batterij soc"
+        unique_id: ems_batterij_soc
+        unit_of_measurement: "%"
+        device_class: battery
+        state_class: measurement
+        availability: "{{ is_number(states('sensor.anker_solix_solarbank_max_ac_soc')) }}"
+        state: "{{ states('sensor.anker_solix_solarbank_max_ac_soc') | float(0) }}"
+
+      # Positief = batterij levert aan huis, negatief = batterij laadt
+      - name: "EMS batterij vermogen"
+        unique_id: ems_batterij_vermogen
+        unit_of_measurement: W
+        device_class: power
+        state_class: measurement
+        availability: >
+          {{ is_number(states('sensor.anker_solix_solarbank_max_ac_ontlaadvermogen_van_de_batterij'))
+             and is_number(states('sensor.anker_solix_solarbank_max_ac_laadvermogen_van_de_batterij')) }}
+        state: >
+          {{ states('sensor.anker_solix_solarbank_max_ac_ontlaadvermogen_van_de_batterij') | float(0)
+             - states('sensor.anker_solix_solarbank_max_ac_laadvermogen_van_de_batterij') | float(0) }}
+
+      # Totaal huisverbruik = net + zon + batterij (zie hoofdstuk 6)
+      - name: "EMS huisverbruik vermogen"
+        unique_id: ems_huisverbruik_vermogen
+        unit_of_measurement: W
+        device_class: power
+        state_class: measurement
+        availability: >
+          {{ is_number(states('sensor.ems_net_vermogen'))
+             and is_number(states('sensor.ems_pv_vermogen'))
+             and is_number(states('sensor.ems_batterij_vermogen')) }}
+        state: >
+          {{ [states('sensor.ems_net_vermogen') | float(0)
+              + states('sensor.ems_pv_vermogen') | float(0)
+              + states('sensor.ems_batterij_vermogen') | float(0), 0] | max }}

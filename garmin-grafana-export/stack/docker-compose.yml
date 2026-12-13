@@ -1,0 +1,50 @@
+# Garmin → InfluxDB 1.8 → Grafana, zoals hij op de Synology draait
+# (bijv. /volume1/docker/garmin-grafana). Gebaseerd op garmin-grafana van arpanghosh8453:
+# https://github.com/arpanghosh8453/garmin-grafana
+#
+# Echte waarden staan in .env naast dit bestand (niet in git), zie .env.example.
+# Alle containers gebruiken host-netwerk: InfluxDB op :8086, Grafana op :3000.
+version: "3.8"
+
+services:
+  influxdb:
+    image: influxdb:1.8
+    container_name: influxdb
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      - INFLUXDB_DB=${INFLUX_DB}
+      - INFLUXDB_USER=${INFLUX_USER}
+      - INFLUXDB_USER_PASSWORD=${INFLUX_PASS}
+    volumes:
+      - ./influxdb-data:/var/lib/influxdb
+
+  garmin-fetch-data:
+    image: thisisarpanghosh/garmin-fetch-data:latest
+    container_name: garmin-fetch-data
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      - INFLUXDB_HOST=localhost
+      - INFLUXDB_PORT=8086
+      - INFLUXDB_USERNAME=${INFLUX_USER}
+      - INFLUXDB_PASSWORD=${INFLUX_PASS}
+      - INFLUXDB_DATABASE=${INFLUX_DB}
+      - USER_TIMEZONE=${USER_TIMEZONE}
+    volumes:
+      # Garmin Connect-tokens (garth). Deze map NOOIT committen.
+      - ./garminconnect-tokens:/home/appuser/.garminconnect
+    depends_on:
+      - influxdb
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD}
+    volumes:
+      - ./grafana-data:/var/lib/grafana
+    depends_on:
+      - influxdb

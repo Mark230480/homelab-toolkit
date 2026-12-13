@@ -1,0 +1,3 @@
+requests>=2.25
+# Optioneel: laadt .env. Zonder dit pakket leest config.py .env zelf in.
+python-dotenv>=0.19

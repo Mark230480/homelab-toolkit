@@ -1,0 +1,68 @@
+blueprint:
+  name: Avondcheck - melding als een deur open of van het slot is
+  description: >-
+    Controleert op een vast moment (bijvoorbeeld voor het slapen) of alle sloten
+    op slot zijn en alle deuren dicht. Is er iets niet in orde, dan krijg je één
+    melding met precies wat er openstaat.
+
+    At a set time, checks all locks and door sensors and sends one notification
+    listing what is still open or unlocked.
+  domain: automation
+  author: homelab-toolkit
+  source_url: https://github.com/Mark230480/homelab-toolkit/blob/main/blueprints/automation/homelab-toolkit/avondcheck_deuren.yaml
+  input:
+    check_time:
+      name: Tijd / Time
+      default: "23:15:00"
+      selector:
+        time: {}
+    locks:
+      name: Sloten / Locks
+      default: []
+      selector:
+        entity:
+          domain: lock
+          multiple: true
+    doors:
+      name: Deur- en raamsensoren / Door and window sensors
+      default: []
+      selector:
+        entity:
+          domain: binary_sensor
+          multiple: true
+    notify_action:
+      name: Meldingsdienst / Notify action
+      description: Bijvoorbeeld notify.mobile_app_jouw_telefoon
+      default: notify.notify
+      selector:
+        text: {}
+
+mode: single
+
+triggers:
+  - trigger: time
+    at: !input check_time
+
+variables:
+  locks_in: !input locks
+  doors_in: !input doors
+  notify_action: !input notify_action
+  problems: >-
+    {% set ns = namespace(items=[]) %}
+    {% for e in ([locks_in] if locks_in is string else locks_in) if not is_state(e, 'locked') %}
+      {% set ns.items = ns.items + [state_attr(e, 'friendly_name') ~ ' is niet op slot'] %}
+    {% endfor %}
+    {% for e in ([doors_in] if doors_in is string else doors_in) if is_state(e, 'on') %}
+      {% set ns.items = ns.items + [state_attr(e, 'friendly_name') ~ ' staat open'] %}
+    {% endfor %}
+    {{ ns.items }}
+
+conditions:
+  - condition: template
+    value_template: "{{ problems | length > 0 }}"
+
+actions:
+  - action: "{{ notify_action }}"
+    data:
+      title: Avondcheck deuren
+      message: "{{ problems | join(', ') }}."

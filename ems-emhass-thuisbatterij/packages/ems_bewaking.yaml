@@ -1,0 +1,185 @@
+# packages/ems_bewaking.yaml  (versie 1.3, 09-12-2026)
+# Nieuw in 1.3 (hoort bij ems_emhass v2.2):
+#  - Bewaking 1 (plan wordt oud): pas na 10 minuten sinds EMHASS aan is gezet en 2 minuten achter elkaar waar
+#    (geen valse melding direct na het aanzetten of een herstart).
+#  - Bewaking 3 (HA volgt het plan niet): rekent met het huisverbruik uit net + batterij, en meldt ontladen ook
+#    als terugleveren aan staat terwijl het huisverbruik laag is.
+# Nieuw in 1.2: bewaking 3 past bij ems_emhass v2.0: geen melding als de sturing bewust niet bijlaadt
+# (SOC binnen 10 punten van de maximale SOC, of het prijsslot binary_sensor.ems_laden_prijs_ok staat uit).
+# Bewaking van de EMHASS-sturing: alleen WAARSCHUWEN (push op de telefoon + melding in HA).
+# Er wordt niets automatisch overgenomen of omgezet. Wie stuurt, beslis jij (HA of Homey).
+# Telefoon: notify.mobile_app_jouw_telefoon (vervang door de notify-service van jouw telefoon).
+#
+# Let op: de bestaande automation "EMHASS: plan verouderd" in ems_emhass.yaml gebruikt notify.notify.
+# Die service bestaat in deze HA niet, daarom stuurt dat bestand geen push. Deze bewaking vult dat aan.
+#
+# Gebruikte entiteiten (komen uit ems_emhass.yaml en ems_helpers/ems_bronnen):
+#   input_boolean.ems_emhass_actief, input_boolean.ems_actief
+#   sensor.p_batt_forecast (leeftijd plan), sensor.ems_emhass_plan_nu (W, + ontladen / - laden)
+#   input_number.ems_laatst_gezet (laatste opdracht aan de batterij, W, + ontladen / - laden)
+#   sensor.ems_batterij_vermogen (+ ontladen / - laden), sensor.ems_batterij_soc, sensor.ems_net_vermogen
+#   input_number.ems_soc_min, input_number.ems_soc_max, input_number.ems_emhass_drempel
+
+automation:
+  # 1. Het plan is 20 minuten oud terwijl EMHASS stuurt (normaal elke 15 minuten vers).
+  #    Na 30 minuten stopt de sturing, na 40 minuten gaat EMHASS uit en staat de batterij op 0 W.
+  - id: ems_bewaking_plan_oud
+    alias: "EMS bewaking: EMHASS-plan wordt oud"
+    mode: single
+    triggers:
+      - trigger: template
+        value_template: >
+          {% set s = states.sensor.p_batt_forecast %}
+          {{ is_state('input_boolean.ems_emhass_actief', 'on')
+             and (now() - states.input_boolean.ems_emhass_actief.last_changed).total_seconds() > 600
+             and (s is none or (now() - s.last_reported).total_seconds() > 1200) }}
+        for: "00:02:00"
+    actions:
+      - action: persistent_notification.create
+        data:
+          notification_id: ems_bewaking_plan_oud
+          title: "EMHASS-plan wordt oud"
+          message: "Het EMHASS-plan is ruim 20 minuten oud. Over ca. 10 minuten stopt de sturing en blijft de batterij op de laatste opdracht staan; na 40 minuten gaat EMHASS uit en staat de batterij op 0 W. Controleer de EMHASS-app en HA. Wil je dat Homey overneemt: eerst EMHASS uit, dan ems_homey_actief op Ja."
+      - action: notify.mobile_app_jouw_telefoon
+        continue_on_error: true
+        data:
+          title: "EMHASS-plan wordt oud"
+          message: "Plan ruim 20 min oud. Batterij stopt straks met sturen. Controleer HA/EMHASS."
+          data:
+            tag: ems_bewaking_plan_oud
+            ttl: 0
+            priority: high
+
+  # 2. De batterij doet iets anders dan HA vraagt (meer dan 300 W verschil, 3 minuten lang).
+  #    Niet bij SOC-grenzen: daar stopt de batterij zelf.
+  - id: ems_bewaking_batterij_reageert_niet
+    alias: "EMS bewaking: batterij reageert niet op HA"
+    mode: single
+    triggers:
+      - trigger: template
+        value_template: >
+          {% set laatst = states('input_number.ems_laatst_gezet') | float(0) %}
+          {% set batt = states('sensor.ems_batterij_vermogen') | float(0) %}
+          {% set soc = states('sensor.ems_batterij_soc') | float(50) %}
+          {% set soc_min = states('input_number.ems_soc_min') | float(20) %}
+          {% set soc_max = states('input_number.ems_soc_max') | float(100) %}
+          {{ is_state('input_boolean.ems_emhass_actief', 'on')
+             and is_number(states('sensor.ems_batterij_vermogen'))
+             and is_number(states('sensor.ems_batterij_soc'))
+             and (batt - laatst) | abs > 300
+             and not (laatst < 0 and soc >= soc_max - 1)
+             and not (laatst > 0 and soc <= soc_min + 1) }}
+        for: "00:03:00"
+    actions:
+      - variables:
+          tekst: >
+            HA vroeg {{ states('input_number.ems_laatst_gezet') | float(0) | round(0) | int }} W
+            (+ ontladen, - laden), de batterij doet {{ states('sensor.ems_batterij_vermogen') | float(0) | round(0) | int }} W.
+            SOC {{ states('sensor.ems_batterij_soc') }}%.
+      - action: persistent_notification.create
+        data:
+          notification_id: ems_bewaking_batterij
+          title: "Batterij reageert niet op HA"
+          message: "{{ tekst }} Controleer de Anker-integratie en de modus. Wil je stoppen: ems_emhass_actief uit."
+      - action: notify.mobile_app_jouw_telefoon
+        continue_on_error: true
+        data:
+          title: "Batterij reageert niet op HA"
+          message: "{{ tekst }}"
+          data:
+            tag: ems_bewaking_batterij
+            ttl: 0
+            priority: high
+
+  # 3. Het plan wil laden of ontladen, maar HA doet dat niet (4 minuten lang).
+  #    Oorzaken: sturing geblokkeerd (droogloop aan, ems_actief aan, plan te oud) of een fout in het script.
+  - id: ems_bewaking_plan_niet_gevolgd
+    alias: "EMS bewaking: HA volgt het plan niet"
+    mode: single
+    triggers:
+      - trigger: template
+        value_template: >
+          {% set plan = states('sensor.ems_emhass_plan_nu') | float(0) %}
+          {% set laatst = states('input_number.ems_laatst_gezet') | float(0) %}
+          {% set soc = states('sensor.ems_batterij_soc') | float(50) %}
+          {% set netto_huis = states('sensor.ems_net_vermogen') | float(0) + states('sensor.ems_batterij_vermogen') | float(0) %}
+          {% set drempel = states('input_number.ems_emhass_drempel') | float(100) %}
+          {% set soc_min = states('input_number.ems_soc_min') | float(20) %}
+          {% set soc_max = states('input_number.ems_soc_max') | float(100) %}
+          {{ is_state('input_boolean.ems_emhass_actief', 'on')
+             and is_number(states('sensor.ems_emhass_plan_nu'))
+             and ((plan < 0 - drempel and laatst > -50 and soc < soc_max - 10
+                   and not is_state('binary_sensor.ems_laden_prijs_ok', 'off'))
+                  or (plan > drempel and laatst < 50 and soc > soc_min + 1
+                      and (netto_huis > 150 or is_state('input_boolean.ems_emhass_terugleveren', 'on')))) }}
+        for: "00:04:00"
+    actions:
+      - variables:
+          tekst: >
+            Plan: {{ states('sensor.ems_emhass_plan_nu') | float(0) | round(0) | int }} W
+            (+ ontladen, - laden), laatste opdracht aan de batterij: {{ states('input_number.ems_laatst_gezet') | float(0) | round(0) | int }} W.
+            ems_actief {{ states('input_boolean.ems_actief') }}, droogloop {{ states('input_boolean.ems_droogloop') }}.
+      - action: persistent_notification.create
+        data:
+          notification_id: ems_bewaking_plan_niet_gevolgd
+          title: "HA volgt het EMHASS-plan niet"
+          message: "{{ tekst }} Controleer de automation 'EMHASS: batterij sturen' en het script 'EMS batterij zetten'."
+      - action: notify.mobile_app_jouw_telefoon
+        continue_on_error: true
+        data:
+          title: "HA volgt het EMHASS-plan niet"
+          message: "{{ tekst }}"
+          data:
+            tag: ems_bewaking_plan_niet_gevolgd
+            ttl: 0
+            priority: high
+
+  # 4. EMHASS is uitgezet door de veiligheid (plan te oud) of door de interlock: push op de telefoon.
+  #    Uitzetten door jezelf geeft geen melding.
+  - id: ems_bewaking_emhass_uit
+    alias: "EMS bewaking: EMHASS is uitgezet door de veiligheid"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.ems_emhass_actief
+        from: "on"
+        to: "off"
+    conditions:
+      - condition: template
+        value_template: >
+          {% set s = states.sensor.p_batt_forecast %}
+          {{ not is_number(states('sensor.ems_emhass_plan_nu'))
+             or s is none
+             or (now() - s.last_reported).total_seconds() > 2300
+             or is_state('input_boolean.ems_actief', 'on') }}
+    actions:
+      - action: notify.mobile_app_jouw_telefoon
+        continue_on_error: true
+        data:
+          title: "EMHASS uitgezet, batterij in rust"
+          message: "EMHASS is door de veiligheid uitgezet (plan te oud of interlock). De batterij staat op 0 W. Beslis: HA herstellen, of ems_homey_actief op Ja in Homey (eerst zeker weten dat EMHASS uit is)."
+          data:
+            tag: ems_bewaking_emhass_uit
+            ttl: 0
+            priority: high
+
+  # 5. Na een herstart van HA een korte statusmelding (5 minuten na de start, als alles geladen is)
+  - id: ems_bewaking_herstart
+    alias: "EMS bewaking: HA is herstart"
+    mode: single
+    triggers:
+      - trigger: homeassistant
+        event: start
+    actions:
+      - delay: "00:05:00"
+      - action: notify.mobile_app_jouw_telefoon
+        continue_on_error: true
+        data:
+          title: "HA is herstart"
+          message: >
+            EMHASS-sturing {{ 'aan' if is_state('input_boolean.ems_emhass_actief', 'on') else 'uit' }}.
+            Plan nu: {{ states('sensor.ems_emhass_plan_nu') }} W
+            (berekend {{ state_attr('sensor.ems_emhass_plan_nu', 'plan_berekend_om') }}).
+            SOC {{ states('sensor.ems_batterij_soc') }}%, batterij {{ states('sensor.ems_batterij_vermogen') }} W.
+          data:
+            tag: ems_bewaking_herstart

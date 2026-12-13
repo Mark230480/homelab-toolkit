@@ -1,0 +1,145 @@
+# packages/ems_helpers.yaml
+# Alle instellingen en schakelaars van het EMS. Waarden stel je later in op je dashboard.
+
+input_boolean:
+  ems_actief:
+    name: EMS actief
+    icon: mdi:power
+  ems_droogloop:
+    name: EMS droogloop (niets sturen)
+    icon: mdi:test-tube
+  ems_prijsbewust:
+    name: EMS prijsbewust (uit = gewoon zelfverbruik)
+    icon: mdi:cash-clock
+
+input_select:
+  ems_modus:
+    name: EMS modus
+    icon: mdi:battery-sync
+    options:
+      - Rust
+      - Zon laden
+      - Zelfverbruik
+      - Ontladen duur
+      - Laden goedkoop
+      - Laden negatief
+
+input_number:
+  ems_soc_min:
+    name: EMS minimum SOC
+    min: 0
+    max: 50
+    step: 1
+    unit_of_measurement: "%"
+    mode: box
+  ems_soc_max:
+    name: EMS maximum SOC
+    min: 50
+    max: 100
+    step: 1
+    unit_of_measurement: "%"
+    mode: box
+  ems_max_laden:
+    name: EMS max laadvermogen
+    min: 0
+    max: 3500
+    step: 50
+    unit_of_measurement: W
+    mode: box
+  ems_max_ontladen:
+    name: EMS max ontlaadvermogen
+    min: 0
+    max: 3500
+    step: 50
+    unit_of_measurement: W
+    mode: box
+  ems_netsetpunt:
+    name: EMS netsetpunt (gewenste import)
+    min: -200
+    max: 500
+    step: 10
+    unit_of_measurement: W
+    mode: box
+  ems_batt_kwh:
+    name: EMS batterijcapaciteit
+    min: 1
+    max: 42
+    step: 0.5
+    unit_of_measurement: kWh
+    mode: box
+  ems_rendement:
+    name: EMS rendement heen en terug
+    min: 50
+    max: 100
+    step: 1
+    unit_of_measurement: "%"
+    mode: box
+  ems_goedkoop_uren:
+    name: EMS aantal goedkoopste uren
+    min: 0
+    max: 12
+    step: 1
+    unit_of_measurement: uur
+    mode: box
+  ems_duur_uren:
+    name: EMS aantal duurste uren
+    min: 0
+    max: 12
+    step: 1
+    unit_of_measurement: uur
+    mode: box
+  ems_marge:
+    name: EMS minimale winstmarge
+    min: 0
+    max: 1
+    step: 0.01
+    unit_of_measurement: "€/kWh"
+    mode: box
+  ems_opslag_inkoop:
+    name: EMS opslag inkoop (incl. btw)
+    min: 0
+    max: 1
+    step: 0.001
+    unit_of_measurement: "€/kWh"
+    mode: box
+  ems_terugleverkosten:
+    name: EMS terugleverkosten
+    min: 0
+    max: 1
+    step: 0.001
+    unit_of_measurement: "€/kWh"
+    mode: box
+  ems_periodes_per_uur:
+    name: EMS prijsperiodes per uur (1 of 4)
+    min: 1
+    max: 4
+    step: 3
+    mode: box
+  ems_verbruik_basis:
+    name: EMS basisverbruik per dag
+    min: 1
+    max: 100
+    step: 0.5
+    unit_of_measurement: kWh
+    mode: box
+  ems_stap_w:
+    name: EMS stapgrootte batterij-opdracht
+    min: 1
+    max: 500
+    step: 1
+    unit_of_measurement: W
+    mode: box
+  ems_laatst_gezet:
+    name: EMS laatst gestuurd vermogen
+    min: -5000
+    max: 5000
+    step: 1
+    unit_of_measurement: W
+    mode: box
+    initial: 0
+
+input_datetime:
+  ems_laatst_verzonden:
+    name: EMS laatste opdracht verzonden
+    has_date: true
+    has_time: true

@@ -1,0 +1,79 @@
+blueprint:
+  name: Melding - apparaat aan terwijl stroom duur is
+  description: >-
+    Waarschuwt als grote verbruikers (airco, kachel, droger) aan staan terwijl de
+    stroomprijs boven een grens zit. Controleert als een apparaat aangaat, als de
+    prijs over de grens gaat en daarna elk uur.
+
+    Warns when selected appliances are on while the electricity price is above
+    a threshold (dynamic tariff).
+  domain: automation
+  author: homelab-toolkit
+  source_url: https://github.com/Mark230480/homelab-toolkit/blob/main/blueprints/automation/homelab-toolkit/dure_stroom_melding.yaml
+  input:
+    devices:
+      name: Apparaten / Appliances
+      selector:
+        entity:
+          domain: [switch, light, climate, fan, input_boolean]
+          multiple: true
+    price_sensor:
+      name: Stroomprijs / Electricity price
+      description: Sensor met de huidige prijs in euro per kWh.
+      selector:
+        entity:
+          domain: sensor
+    threshold:
+      name: Duur vanaf / Expensive above
+      default: 0.37
+      selector:
+        number:
+          min: 0
+          max: 2
+          step: 0.01
+          unit_of_measurement: €/kWh
+    notify_action:
+      name: Meldingsdienst / Notify action
+      description: Bijvoorbeeld notify.mobile_app_jouw_telefoon
+      default: notify.notify
+      selector:
+        text: {}
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input devices
+    from: "off"
+    for:
+      minutes: 3
+  - trigger: numeric_state
+    entity_id: !input price_sensor
+    above: !input threshold
+  - trigger: time_pattern
+    minutes: 0
+
+variables:
+  devices_in: !input devices
+  price_entity: !input price_sensor
+  threshold: !input threshold
+  notify_action: !input notify_action
+  on_devices: >-
+    {{ ([devices_in] if devices_in is string else devices_in)
+       | reject('is_state', 'off') | reject('is_state', 'unavailable')
+       | map('state_attr', 'friendly_name') | list }}
+
+conditions:
+  - condition: template
+    value_template: >-
+      {{ is_number(states(price_entity)) and states(price_entity) | float > threshold
+         and on_devices | length > 0 }}
+
+actions:
+  - action: "{{ notify_action }}"
+    data:
+      title: Stroom is nu duur
+      message: >-
+        De stroomprijs is {{ (states(price_entity) | float * 100) | round(0) }} ct/kWh.
+        Nog aan: {{ on_devices | join(', ') }}.

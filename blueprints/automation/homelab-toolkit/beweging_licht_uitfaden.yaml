@@ -1,0 +1,78 @@
+blueprint:
+  name: Beweging - licht vol aan en langzaam uitfaden
+  description: >-
+    Bij beweging gaat het licht direct vol aan en dooft daarna heel langzaam uit
+    (bijvoorbeeld in 4 minuten). Prettig voor buitenverlichting of een gang 's
+    nachts: geen harde klik uit. Nieuwe beweging begint opnieuw.
+
+    On motion, lights go to full brightness and then fade out slowly.
+    New motion restarts the cycle.
+  domain: automation
+  author: homelab-toolkit
+  source_url: https://github.com/Mark230480/homelab-toolkit/blob/main/blueprints/automation/homelab-toolkit/beweging_licht_uitfaden.yaml
+  input:
+    motion_sensor:
+      name: Bewegingssensor / Motion sensor
+      selector:
+        entity:
+          domain: binary_sensor
+    lights:
+      name: Lampen / Lights
+      selector:
+        entity:
+          domain: light
+          multiple: true
+    brightness:
+      name: Helderheid / Brightness
+      default: 100
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+    fade_seconds:
+      name: Uitfaden in / Fade out over
+      default: 240
+      selector:
+        number:
+          min: 5
+          max: 900
+          unit_of_measurement: s
+    start_time:
+      name: Vanaf / From
+      default: "00:00:00"
+      selector:
+        time: {}
+    end_time:
+      name: Tot / Until
+      default: "07:00:00"
+      selector:
+        time: {}
+
+mode: restart
+
+triggers:
+  - trigger: state
+    entity_id: !input motion_sensor
+    to: "on"
+    for:
+      seconds: 3
+
+conditions:
+  - condition: time
+    after: !input start_time
+    before: !input end_time
+
+actions:
+  - action: light.turn_on
+    target:
+      entity_id: !input lights
+    data:
+      brightness_pct: !input brightness
+  - delay:
+      seconds: 2
+  - action: light.turn_off
+    target:
+      entity_id: !input lights
+    data:
+      transition: !input fade_seconds

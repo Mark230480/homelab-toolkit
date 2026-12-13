@@ -1,0 +1,52 @@
+blueprint:
+  name: Batterij bijna leeg
+  description: >-
+    Stuurt een melding zodra de batterij van een slot, sensor of afstandsbediening
+    onder een grens zakt. Kies zoveel batterijsensoren als je wilt.
+
+    Notifies when any selected battery sensor drops below a threshold.
+  domain: automation
+  author: homelab-toolkit
+  source_url: https://github.com/Mark230480/homelab-toolkit/blob/main/blueprints/automation/homelab-toolkit/batterij_bijna_leeg.yaml
+  input:
+    batteries:
+      name: Batterijsensoren / Battery sensors
+      selector:
+        entity:
+          domain: sensor
+          device_class: battery
+          multiple: true
+    threshold:
+      name: Grens / Threshold
+      default: 20
+      selector:
+        number:
+          min: 5
+          max: 50
+          unit_of_measurement: "%"
+    notify_action:
+      name: Meldingsdienst / Notify action
+      description: Bijvoorbeeld notify.mobile_app_jouw_telefoon
+      default: notify.notify
+      selector:
+        text: {}
+
+mode: queued
+
+triggers:
+  - trigger: numeric_state
+    entity_id: !input batteries
+    below: !input threshold
+    for:
+      minutes: 10
+
+variables:
+  notify_action: !input notify_action
+
+actions:
+  - action: "{{ notify_action }}"
+    data:
+      title: Batterij bijna leeg
+      message: >-
+        {{ trigger.to_state.attributes.friendly_name }} staat op
+        {{ trigger.to_state.state }}%. Tijd om de batterij te vervangen.

@@ -1,0 +1,197 @@
+# packages/ems_uitvoer.yaml
+# Het UITVOERENDE deel: stuurt de batterij aan. Entiteiten zijn de standaardnamen van de Anker SOLIX-integratie: vervang ze door die van jouw batterij.
+# Aansturing van de Max AC in HA = bedrijfsmodus op externe besturing + richting (netvermogen) + vermogen (vermogensbesturing).
+# LET OP: stuurt Homey de batterij nog (ems_homey_actief = Ja)? Laat dit script dan UIT (EMS actief UIT).
+
+script:
+  ems_batterij_zet:
+    alias: EMS batterij zetten
+    mode: queued
+    fields:
+      vermogen:
+        description: "Watt. Positief = ontladen, negatief = laden, 0 = standby"
+        example: 300
+    sequence:
+      - variables:
+          w: "{{ [[vermogen | float(0), -3500] | max, 3500] | min | round(0) | int }}"
+      # 1. Zorg dat de batterij Home Assistant-commando's volgt
+      - if:
+          - condition: not
+            conditions:
+              - condition: state
+                entity_id: select.anker_solix_solarbank_max_ac_bedrijfsmodus_apparaat_werkt_in_externe_modus
+                state: third_party_control
+        then:
+          - action: select.select_option
+            target:
+              entity_id: select.anker_solix_solarbank_max_ac_bedrijfsmodus_apparaat_werkt_in_externe_modus
+            data:
+              option: third_party_control
+          - delay: "00:00:02"
+      # 2. Richting en vermogen
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ w > 0 }}"
+            sequence:
+              - if:
+                  - condition: not
+                    conditions:
+                      - condition: state
+                        entity_id: select.anker_solix_solarbank_max_ac_netvermogen
+                        state: discharge
+                then:
+                  - action: select.select_option
+                    target:
+                      entity_id: select.anker_solix_solarbank_max_ac_netvermogen
+                    data:
+                      option: discharge
+              - action: number.set_value
+                target:
+                  entity_id: number.anker_solix_solarbank_max_ac_vermogensbesturing
+                data:
+                  value: "{{ w }}"
+          - conditions:
+              - condition: template
+                value_template: "{{ w < 0 }}"
+            sequence:
+              - if:
+                  - condition: not
+                    conditions:
+                      - condition: state
+                        entity_id: select.anker_solix_solarbank_max_ac_netvermogen
+                        state: charge
+                then:
+                  - action: select.select_option
+                    target:
+                      entity_id: select.anker_solix_solarbank_max_ac_netvermogen
+                    data:
+                      option: charge
+              - action: number.set_value
+                target:
+                  entity_id: number.anker_solix_solarbank_max_ac_vermogensbesturing
+                data:
+                  value: "{{ w | abs }}"
+        default:
+          - action: number.set_value
+            target:
+              entity_id: number.anker_solix_solarbank_max_ac_vermogensbesturing
+            data:
+              value: 0
+
+automation:
+  # 1. Kies elke 5 minuten (en bij prijswisseling) de gewenste modus
+  - id: ems_modus_overnemen
+    alias: EMS modus overnemen
+    mode: restart
+    triggers:
+      - trigger: time_pattern
+        minutes: "/5"
+      - trigger: state
+        entity_id: sensor.ems_prijs_rang
+        for: "00:00:20"
+      - trigger: state
+        entity_id: sensor.ems_gewenste_modus
+        to: "Laden negatief"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.ems_actief
+        state: "on"
+      - condition: template
+        value_template: >
+          {{ states('sensor.ems_gewenste_modus') in state_attr('input_select.ems_modus', 'options') }}
+    actions:
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.ems_modus
+        data:
+          option: "{{ states('sensor.ems_gewenste_modus') }}"
+
+  # 2. De regelaar: elke 10 seconden het gewenste vermogen doorgeven aan de batterij
+  - id: ems_regelaar
+    alias: EMS regelaar
+    mode: single
+    triggers:
+      - trigger: time_pattern
+        seconds: "/10"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.ems_actief
+        state: "on"
+      - condition: state
+        entity_id: input_boolean.ems_droogloop
+        state: "off"
+      - condition: template
+        value_template: "{{ is_number(states('sensor.ems_gewenst_vermogen')) }}"
+      - condition: template
+        value_template: >
+          {% set nieuw = states('sensor.ems_gewenst_vermogen') | float(0) %}
+          {% set oud = states('input_number.ems_laatst_gezet') | float(0) %}
+          {% set batt = states('sensor.ems_batterij_vermogen') | float(0) %}
+          {% set sinds = now().timestamp() - as_timestamp(states('input_datetime.ems_laatst_verzonden'), 0) %}
+          {# stuur als: (1) minstens 50 W anders dan de laatst VERZONDEN waarde, (2) terug naar 0,
+             (3) 15 minuten geen opdracht, of (4) na 60 s de meting 150 W afwijkt van de opdracht #}
+          {{ (nieuw - oud) | abs >= 50
+             or (nieuw == 0 and oud != 0)
+             or sinds >= 900
+             or (sinds >= 60 and (batt - nieuw) | abs >= 150) }}
+    actions:
+      - action: script.ems_batterij_zet
+        data:
+          vermogen: "{{ states('sensor.ems_gewenst_vermogen') | float(0) }}"
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.ems_laatst_gezet
+        data:
+          value: "{{ states('sensor.ems_gewenst_vermogen') | float(0) }}"
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.ems_laatst_verzonden
+        data:
+          timestamp: "{{ now().timestamp() }}"
+
+  # 3. Als gegevens 10 minuten ontbreken: batterij op standby + melding
+  - id: ems_watchdog
+    alias: EMS watchdog
+    mode: single
+    triggers:
+      - trigger: template
+        value_template: >
+          {{ is_state('input_boolean.ems_actief', 'on')
+             and states('sensor.ems_gewenst_vermogen') in ['unavailable', 'unknown'] }}
+        for: "00:10:00"
+    actions:
+      - action: persistent_notification.create
+        data:
+          title: EMS waarschuwing
+          message: "Gegevens ontbreken al 10 minuten (P1, batterij of prijzen). Batterij op standby gezet."
+      - action: script.ems_batterij_zet
+        data:
+          vermogen: 0
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.ems_laatst_gezet
+        data:
+          value: 0
+
+  # 4. EMS uitzetten = batterij op standby
+  - id: ems_uitzetten
+    alias: EMS uitgezet
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.ems_actief
+        to: "off"
+    actions:
+      - action: script.ems_batterij_zet
+        data:
+          vermogen: 0
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.ems_laatst_gezet
+        data:
+          value: 0
+      - action: persistent_notification.create
+        data:
+          title: EMS uitgezet
+          message: "De batterij staat op standby. Wil je dat de Anker-app weer zelf regelt, kies dan in de Anker-app weer een eigen modus."

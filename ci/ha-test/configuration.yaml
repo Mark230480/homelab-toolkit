@@ -1,0 +1,5 @@
+# Testconfig voor GitHub Actions: laadt de EMS-packages en een automation die de blueprint gebruikt.
+default_config:
+homeassistant:
+  packages: !include_dir_named packages
+automation: !include automations.yaml

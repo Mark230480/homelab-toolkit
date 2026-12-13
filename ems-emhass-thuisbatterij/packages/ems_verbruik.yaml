@@ -1,0 +1,42 @@
+# packages/ems_verbruik.yaml
+# Leert je eigen verbruik: daglabel via utility meter + voortschrijdend gemiddelde van 14 dagen.
+# Vereist EERST de UI-helper "Integral sensor" met naam "EMS huisverbruik energie" (zie stap 6.1).
+
+utility_meter:
+  ems_verbruik_dag:
+    source: sensor.ems_huisverbruik_energie
+    cycle: daily
+
+template:
+  # Elke nacht om 00:05 bewaart deze sensor het verbruik van gisteren (laatste 14 dagen)
+  - triggers:
+      - trigger: time
+        at: "00:05:00"
+    sensor:
+      - name: "EMS verbruik gemiddeld per dag"
+        unique_id: ems_verbruik_gemiddeld_per_dag
+        unit_of_measurement: kWh
+        state: >
+          {% set oud = this.attributes.get('historie', []) if this is not none else [] %}
+          {% set nieuw = state_attr('sensor.ems_verbruik_dag', 'last_period') | float(0) %}
+          {% set lijst = (oud + [nieuw])[-14:] %}
+          {{ (lijst | sum / (lijst | length)) | round(2) }}
+        attributes:
+          historie: >
+            {% set oud = this.attributes.get('historie', []) if this is not none else [] %}
+            {% set nieuw = state_attr('sensor.ems_verbruik_dag', 'last_period') | float(0) %}
+            {{ (oud + [nieuw])[-14:] }}
+
+  - sensor:
+      # Gebruikt het geleerde gemiddelde zodra er >= 3 dagen zijn, anders je basiswaarde
+      - name: "EMS verbruik verwacht per dag"
+        unique_id: ems_verbruik_verwacht_per_dag
+        unit_of_measurement: kWh
+        state: >
+          {% set hist = state_attr('sensor.ems_verbruik_gemiddeld_per_dag', 'historie') %}
+          {% set gem = states('sensor.ems_verbruik_gemiddeld_per_dag') | float(0) %}
+          {% if hist is not none and hist | length >= 3 and gem > 3 %}
+            {{ gem }}
+          {% else %}
+            {{ states('input_number.ems_verbruik_basis') | float(24) }}
+          {% endif %}

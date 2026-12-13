@@ -1,0 +1,104 @@
+blueprint:
+  name: Deurbel - geluid op speakers, volume daarna terug
+  description: >-
+    Speelt een belgeluid een paar keer af op een of meer speakers (bijvoorbeeld
+    Google Nest of Sonos) als er wordt aangebeld, op een vast volume. Daarna
+    krijgt elke speaker zijn eigen volume terug.
+
+    Plays a chime on one or more speakers when the doorbell rings, then
+    restores each speaker's previous volume.
+  domain: automation
+  author: homelab-toolkit
+  source_url: https://github.com/Mark230480/homelab-toolkit/blob/main/blueprints/automation/homelab-toolkit/deurbel_geluid_speakers.yaml
+  input:
+    doorbell:
+      name: Deurbel / Doorbell
+      selector:
+        entity: {}
+    doorbell_to:
+      name: Stand bij aanbellen / State when ringing
+      default: "on"
+      selector:
+        text: {}
+    speakers:
+      name: Speakers
+      selector:
+        entity:
+          domain: media_player
+          multiple: true
+    sound:
+      name: Geluid / Sound
+      description: >-
+        Bijvoorbeeld een mp3 in de map media:
+        media-source://media_source/local/deurbel.mp3
+      selector:
+        text: {}
+    volume:
+      name: Volume
+      default: 0.8
+      selector:
+        number:
+          min: 0.05
+          max: 1
+          step: 0.05
+    repeat_count:
+      name: Hoe vaak / Repeat
+      default: 2
+      selector:
+        number:
+          min: 1
+          max: 5
+    pause:
+      name: Pauze tussen herhalingen / Pause
+      description: Ongeveer de lengte van je geluid.
+      default: 8
+      selector:
+        number:
+          min: 1
+          max: 30
+          unit_of_measurement: s
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input doorbell
+    to: !input doorbell_to
+
+variables:
+  speakers_in: !input speakers
+  spk: "{{ [speakers_in] if speakers_in is string else speakers_in }}"
+  old_volumes: >-
+    {% set ns = namespace(v={}) %}
+    {% for p in spk %}{% set ns.v = dict(ns.v, **{p: state_attr(p, 'volume_level') | float(0.3)}) %}{% endfor %}
+    {{ ns.v }}
+
+actions:
+  - action: media_player.volume_set
+    continue_on_error: true
+    target:
+      entity_id: "{{ spk }}"
+    data:
+      volume_level: !input volume
+  - repeat:
+      count: !input repeat_count
+      sequence:
+        - action: media_player.play_media
+          continue_on_error: true
+          target:
+            entity_id: "{{ spk }}"
+          data:
+            media_content_id: !input sound
+            media_content_type: music
+        - delay:
+            seconds: !input pause
+  - repeat:
+      for_each: "{{ spk }}"
+      sequence:
+        - action: media_player.volume_set
+          continue_on_error: true
+          target:
+            entity_id: "{{ repeat.item }}"
+          data:
+            volume_level: "{{ old_volumes[repeat.item] }}"

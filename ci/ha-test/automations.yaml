@@ -1,0 +1,83 @@
+- id: test_lamp_tijdelijk_vol
+  alias: Test blueprint lamp tijdelijk vol
+  use_blueprint:
+    path: homelab-toolkit/lamp_tijdelijk_vol.yaml
+    input:
+      trigger_entity: binary_sensor.voorbeeld_deur
+      trigger_to: "on"
+      lights:
+        - light.voorbeeld_lamp
+      brightness: 100
+      duration: 3
+      only_when_dark: true
+- id: test_deurbel_lampen_kleur
+  alias: Test deurbel lampen kleur
+  use_blueprint:
+    path: homelab-toolkit/deurbel_lampen_kleur.yaml
+    input:
+      doorbell: binary_sensor.voorbeeld_deurbel
+      lights: [light.voorbeeld_lamp_1, light.voorbeeld_lamp_2]
+      color: [255, 0, 0]
+      seconds: 5
+- id: test_deurbel_geluid
+  alias: Test deurbel geluid
+  use_blueprint:
+    path: homelab-toolkit/deurbel_geluid_speakers.yaml
+    input:
+      doorbell: binary_sensor.voorbeeld_deurbel
+      speakers: [media_player.voorbeeld_speaker]
+      sound: media-source://media_source/local/deurbel.mp3
+- id: test_slimme_kachel
+  alias: Test slimme kachel
+  use_blueprint:
+    path: homelab-toolkit/slimme_kachel_stroomprijs.yaml
+    input:
+      temperature_sensor: sensor.voorbeeld_temperatuur
+      heater: switch.voorbeeld_kachel
+      price_sensor: sensor.voorbeeld_stroomprijs
+- id: test_deur_auto_op_slot
+  alias: Test deur automatisch op slot
+  use_blueprint:
+    path: homelab-toolkit/deur_auto_op_slot.yaml
+    input:
+      lock: lock.voorbeeld_slot
+      door_sensor: binary_sensor.voorbeeld_deur
+- id: test_avondcheck
+  alias: Test avondcheck
+  use_blueprint:
+    path: homelab-toolkit/avondcheck_deuren.yaml
+    input:
+      locks: [lock.voorbeeld_slot]
+      doors: [binary_sensor.voorbeeld_deur]
+      notify_action: notify.notify
+- id: test_batterij
+  alias: Test batterij bijna leeg
+  use_blueprint:
+    path: homelab-toolkit/batterij_bijna_leeg.yaml
+    input:
+      batteries: [sensor.voorbeeld_batterij]
+- id: test_dure_stroom
+  alias: Test dure stroom melding
+  use_blueprint:
+    path: homelab-toolkit/dure_stroom_melding.yaml
+    input:
+      devices: [climate.voorbeeld_airco, switch.voorbeeld_kachel]
+      price_sensor: sensor.voorbeeld_stroomprijs
+- id: test_klimaat_schema
+  alias: Test klimaat schema
+  use_blueprint:
+    path: homelab-toolkit/klimaat_schema.yaml
+    input:
+      climate_entity: climate.voorbeeld_airco
+      days: [sat, sun]
+      on_time: "07:45:00"
+      off_time: "09:00:00"
+      hvac_mode: heat
+      temperature: 21
+- id: test_beweging_faden
+  alias: Test beweging licht uitfaden
+  use_blueprint:
+    path: homelab-toolkit/beweging_licht_uitfaden.yaml
+    input:
+      motion_sensor: binary_sensor.voorbeeld_beweging
+      lights: [light.voorbeeld_lamp_1]

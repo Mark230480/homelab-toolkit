@@ -1,0 +1,73 @@
+blueprint:
+  name: Deurbel - lampen kort in een kleur, daarna terug
+  description: >-
+    Kleurt lampen een paar seconden in een signaalkleur als er wordt aangebeld
+    (handig als je de bel niet hoort), en zet ze daarna precies terug zoals ze
+    stonden: kleur, helderheid of uit.
+
+    Flashes lights in a signal colour when the doorbell rings, then restores
+    their exact previous state.
+  domain: automation
+  author: homelab-toolkit
+  source_url: https://github.com/Mark230480/homelab-toolkit/blob/main/blueprints/automation/homelab-toolkit/deurbel_lampen_kleur.yaml
+  input:
+    doorbell:
+      name: Deurbel / Doorbell
+      description: De entiteit die aangaat bij aanbellen (binary_sensor of event).
+      selector:
+        entity: {}
+    doorbell_to:
+      name: Stand bij aanbellen / State when ringing
+      default: "on"
+      selector:
+        text: {}
+    lights:
+      name: Lampen / Lights
+      selector:
+        entity:
+          domain: light
+          multiple: true
+    color:
+      name: Kleur / Colour
+      default: [255, 0, 0]
+      selector:
+        color_rgb: {}
+    seconds:
+      name: Hoe lang / Duration
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 60
+          unit_of_measurement: s
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input doorbell
+    to: !input doorbell_to
+
+variables:
+  snapshot_id: "{{ 'deurbel_kleur_' ~ this.entity_id.split('.')[1] }}"
+
+actions:
+  - action: scene.create
+    data:
+      scene_id: "{{ snapshot_id }}"
+      snapshot_entities: !input lights
+  - action: light.turn_on
+    target:
+      entity_id: !input lights
+    data:
+      rgb_color: !input color
+      brightness_pct: 100
+      transition: 0
+  - delay:
+      seconds: !input seconds
+  - action: scene.turn_on
+    target:
+      entity_id: "scene.{{ snapshot_id }}"
+    data:
+      transition: 1

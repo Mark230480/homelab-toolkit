@@ -1,0 +1,113 @@
+blueprint:
+  name: Slimme kachel - aan bij kou en goedkope stroom
+  description: >-
+    Zet een (elektrische) kachel via een slimme stekker aan als het in een kamer
+    te koud is EN de stroom goedkoop genoeg is. Hij gaat uit zodra de
+    doeltemperatuur is bereikt, of na een maximale tijd als veiligheid.
+    Werkt met een dynamisch energiecontract (prijs in euro per kWh).
+
+    Turns a heater on when a room is cold AND electricity is cheap enough;
+    turns it off at the target temperature or after a safety timeout.
+  domain: automation
+  author: homelab-toolkit
+  source_url: https://github.com/Mark230480/homelab-toolkit/blob/main/blueprints/automation/homelab-toolkit/slimme_kachel_stroomprijs.yaml
+  input:
+    temperature_sensor:
+      name: Temperatuursensor / Temperature sensor
+      selector:
+        entity:
+          domain: sensor
+          device_class: temperature
+    heater:
+      name: Kachel (stekker) / Heater (plug)
+      description: Een switch, of een lamp-entiteit als je stekker zo heet (bijv. Hue).
+      selector:
+        entity:
+          domain: [switch, light, input_boolean]
+    price_sensor:
+      name: Stroomprijs / Electricity price
+      description: Sensor met de huidige prijs in euro per kWh.
+      selector:
+        entity:
+          domain: sensor
+    start_below:
+      name: Aan onder / On below
+      default: 16
+      selector:
+        number:
+          min: 5
+          max: 25
+          step: 0.5
+          unit_of_measurement: °C
+    stop_above:
+      name: Uit boven / Off above
+      default: 19
+      selector:
+        number:
+          min: 5
+          max: 28
+          step: 0.5
+          unit_of_measurement: °C
+    max_price:
+      name: Maximale prijs / Max price
+      default: 0.22
+      selector:
+        number:
+          min: -0.5
+          max: 1
+          step: 0.01
+          unit_of_measurement: €/kWh
+    max_hours:
+      name: Maximaal aan / Max on time
+      default: 4
+      selector:
+        number:
+          min: 0.5
+          max: 12
+          step: 0.5
+          unit_of_measurement: h
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: numeric_state
+    entity_id: !input temperature_sensor
+    below: !input start_below
+    for:
+      minutes: 2
+  - trigger: numeric_state
+    entity_id: !input price_sensor
+    below: !input max_price
+  - trigger: homeassistant
+    event: start
+
+variables:
+  temp_entity: !input temperature_sensor
+  price_entity: !input price_sensor
+  heater_entity: !input heater
+  start_below: !input start_below
+  max_price: !input max_price
+  max_hours: !input max_hours
+
+conditions:
+  - condition: template
+    value_template: >-
+      {{ is_number(states(temp_entity)) and states(temp_entity) | float < start_below
+         and is_number(states(price_entity)) and states(price_entity) | float < max_price
+         and is_state(heater_entity, 'off') }}
+
+actions:
+  - action: homeassistant.turn_on
+    target:
+      entity_id: !input heater
+  - wait_for_trigger:
+      - trigger: numeric_state
+        entity_id: !input temperature_sensor
+        above: !input stop_above
+    timeout:
+      minutes: "{{ (max_hours * 60) | int }}"
+    continue_on_timeout: true
+  - action: homeassistant.turn_off
+    target:
+      entity_id: !input heater

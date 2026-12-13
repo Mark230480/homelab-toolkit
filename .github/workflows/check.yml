@@ -1,0 +1,47 @@
+name: check
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  privacy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0  # volledige geschiedenis: ook commit-e-mailadressen controleren
+      - name: Privacy-scan
+        env:
+          PRIVACY_DENYLIST: ${{ secrets.PRIVACY_DENYLIST }}
+        run: python3 tools/privacy_scan.py
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install ruff yamllint
+      - run: ruff check .
+      - run: >
+          yamllint -d "{extends: relaxed, rules: {line-length: disable}}"
+          ems-emhass-thuisbatterij blueprints garmin-grafana-export ha-backup-synology ci .github
+
+  ha-config-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Testconfig samenstellen
+        run: |
+          mkdir -p ci-run/packages ci-run/blueprints/automation
+          cp ci/ha-test/configuration.yaml ci/ha-test/automations.yaml ci-run/
+          cp ems-emhass-thuisbatterij/packages/*.yaml ci-run/packages/
+          cp -r blueprints/automation/homelab-toolkit ci-run/blueprints/automation/
+      - uses: frenck/action-home-assistant@v1
+        with:
+          path: "./ci-run"
+          secrets: "./ci/ha-test/secrets.ci.yaml"
+          version: "stable"

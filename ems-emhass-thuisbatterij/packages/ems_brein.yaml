@@ -1,0 +1,100 @@
+# packages/ems_brein.yaml
+# Het beslisbrein. Alles hier is alleen REKENWERK: er wordt niets naar de batterij gestuurd.
+
+template:
+  - sensor:
+      # Hoeveel verdien je per kWh als je nu laadt en op de dagpiek ontlaadt?
+      - name: "EMS spread"
+        unique_id: ems_spread
+        unit_of_measurement: "€/kWh"
+        availability: >
+          {{ is_number(states('sensor.ems_prijs_max_vandaag'))
+             and is_number(states('sensor.ems_prijs_inkoop')) }}
+        state: >
+          {{ (states('sensor.ems_prijs_max_vandaag') | float(0)
+              * states('input_number.ems_rendement') | float(85) / 100
+              - states('sensor.ems_prijs_inkoop') | float(0)) | round(3) }}
+
+      # Tot hoeveel % mag je uit het net laden? Minder als de zon de batterij gaat vullen.
+      - name: "EMS doel SOC net"
+        unique_id: ems_doel_soc_net
+        unit_of_measurement: "%"
+        availability: "{{ is_number(states('sensor.ems_pv_forecast_rest_vandaag')) }}"
+        state: >
+          {% set cap = states('input_number.ems_batt_kwh') | float(7) %}
+          {% set fc = states('sensor.ems_pv_forecast_rest_vandaag') | float(0) %}
+          {% set dagverbruik = states('sensor.ems_verbruik_verwacht_per_dag') | float(24) * 0.6 %}
+          {% set overschot = [fc - dagverbruik, 0] | max %}
+          {% set vulling = overschot * 0.9 / cap * 100 %}
+          {% set soc_min = states('input_number.ems_soc_min') | float(20) %}
+          {% set soc_max = states('input_number.ems_soc_max') | float(100) %}
+          {{ ([[soc_max - vulling, soc_min] | max, soc_max] | min) | round(0) }}
+
+      # De gewenste MODUS (strategie) voor dit moment
+      - name: "EMS gewenste modus"
+        unique_id: ems_gewenste_modus
+        availability: >
+          {{ is_number(states('sensor.ems_batterij_soc'))
+             and is_number(states('sensor.ems_prijs_inkoop'))
+             and is_number(states('sensor.ems_prijs_rang'))
+             and is_number(states('sensor.ems_spread'))
+             and is_number(states('sensor.ems_doel_soc_net')) }}
+        state: >
+          {% set soc = states('sensor.ems_batterij_soc') | float(0) %}
+          {% set prijs = states('sensor.ems_prijs_inkoop') | float(0) %}
+          {% set rang = states('sensor.ems_prijs_rang') | float(0) %}
+          {% set spread = states('sensor.ems_spread') | float(0) %}
+          {% set doel = states('sensor.ems_doel_soc_net') | float(100) %}
+          {% set ppu = states('input_number.ems_periodes_per_uur') | float(1) %}
+          {% set n = 24 * ppu %}
+          {% set goedkoop = states('input_number.ems_goedkoop_uren') | float(0) * ppu %}
+          {% set duur = states('input_number.ems_duur_uren') | float(0) * ppu %}
+          {% set soc_min = states('input_number.ems_soc_min') | float(20) %}
+          {% set soc_max = states('input_number.ems_soc_max') | float(100) %}
+          {% set marge = states('input_number.ems_marge') | float(0.12) %}
+          {% if not is_state('input_boolean.ems_prijsbewust', 'on') %}
+            Zelfverbruik
+          {% elif prijs < 0 and soc < soc_max %}
+            Laden negatief
+          {% elif rang <= goedkoop and soc < doel and spread > marge and now().hour < 16 %}
+            Laden goedkoop
+          {% elif rang > (n - duur) and soc > soc_min %}
+            Ontladen duur
+          {% else %}
+            Zon laden
+          {% endif %}
+
+      # Hoeveel Watt moet de batterij NU doen? + = ontladen, - = laden
+      - name: "EMS gewenst vermogen"
+        unique_id: ems_gewenst_vermogen
+        unit_of_measurement: W
+        availability: >
+          {{ is_number(states('sensor.ems_net_vermogen'))
+             and is_number(states('sensor.ems_batterij_vermogen'))
+             and is_number(states('sensor.ems_batterij_soc')) }}
+        state: >
+          {% set modus = states('input_select.ems_modus') %}
+          {% set net = states('sensor.ems_net_vermogen') | float(0) %}
+          {% set batt = states('sensor.ems_batterij_vermogen') | float(0) %}
+          {% set soc = states('sensor.ems_batterij_soc') | float(0) %}
+          {% set doel = states('input_number.ems_netsetpunt') | float(20) %}
+          {% set maxl = states('input_number.ems_max_laden') | float(0) %}
+          {% set maxd = states('input_number.ems_max_ontladen') | float(0) %}
+          {% set soc_min = states('input_number.ems_soc_min') | float(20) %}
+          {% set soc_max = states('input_number.ems_soc_max') | float(100) %}
+          {% set vraag = batt + net - doel %}
+          {% if modus in ['Laden goedkoop', 'Laden negatief'] %}
+            {% set w = 0 - maxl %}
+          {% elif modus in ['Zelfverbruik', 'Ontladen duur'] %}
+            {% set w = vraag %}
+          {% elif modus == 'Zon laden' %}
+            {% set w = [vraag, 0] | min %}
+          {% else %}
+            {% set w = 0 %}
+          {% endif %}
+          {% set w = [[w, maxd] | min, 0 - maxl] | max %}
+          {% if soc <= soc_min and w > 0 %}{% set w = 0 %}{% endif %}
+          {% if soc >= soc_max and w < 0 %}{% set w = 0 %}{% endif %}
+          {% if w | abs < 30 %}{% set w = 0 %}{% endif %}
+          {% set stap = [states('input_number.ems_stap_w') | float(100), 1] | max %}
+          {{ ((w / stap) | int * stap) | int }}
