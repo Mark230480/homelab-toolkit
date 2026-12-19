@@ -1,0 +1,128 @@
+# packages/ems_besparing.yaml
+# Besparing in euro's door zon en batterij, apart per bron, per dag, maand en jaar.
+# Methode van maxxie85 (github.com/maxxie85/HA-templates, MIT), omgezet naar de vaste EMS-namen.
+#
+# Elk moment worden drie situaties vergeleken:
+#   basis      : geen zon, geen batterij -> het hele huisverbruik wordt ingekocht
+#   alleen zon : zon, geen batterij      -> huis min zon wordt ingekocht, het overschot verkocht
+#   werkelijk  : zon + batterij          -> wat de P1-meter echt ziet
+#
+#   besparing zon      = basis      - alleen zon
+#   besparing batterij = alleen zon - werkelijk  (negatief op een laaddag, positief bij het ontladen erna)
+#   besparing totaal   = basis      - werkelijk
+#
+# Prijzen: dezelfde all-in uurprijzen die EMHASS gebruikt (sensor.unit_load_cost voor inkoop,
+# sensor.unit_prod_price voor terugleveren). Die komen uit ems_emhass.yaml, dus het einde van
+# salderen op 1-1-2027 gaat vanzelf mee. Laadverlies en sluipverbruik van de batterij zitten er
+# automatisch in, omdat "werkelijk" op de P1-meter gemeten wordt.
+
+template:
+  - sensor:
+      - name: EMS besparing tempo totaal
+        unique_id: ems_besparing_tempo_totaal
+        unit_of_measurement: EUR/h
+        state_class: measurement
+        icon: mdi:piggy-bank
+        availability: &avail >
+          {{ has_value('sensor.unit_load_cost') and has_value('sensor.unit_prod_price')
+             and has_value('sensor.ems_net_vermogen') and has_value('sensor.ems_huisverbruik_vermogen')
+             and has_value('sensor.ems_pv_vermogen') }}
+        state: >
+          {% set buy = states('sensor.unit_load_cost') | float(0) %}
+          {% set sell = states('sensor.unit_prod_price') | float(0) %}
+          {% set house = states('sensor.ems_huisverbruik_vermogen') | float(0) %}
+          {% set grid = states('sensor.ems_net_vermogen') | float(0) %}
+          {% set base = house * buy %}
+          {% set actual = [grid, 0] | max * buy - [-grid, 0] | max * sell %}
+          {{ ((base - actual) / 1000) | round(5) }}
+
+      - name: EMS besparing tempo zon
+        unique_id: ems_besparing_tempo_zon
+        unit_of_measurement: EUR/h
+        state_class: measurement
+        icon: mdi:solar-power
+        availability: *avail
+        state: >
+          {% set buy = states('sensor.unit_load_cost') | float(0) %}
+          {% set sell = states('sensor.unit_prod_price') | float(0) %}
+          {% set house = states('sensor.ems_huisverbruik_vermogen') | float(0) %}
+          {% set pv = states('sensor.ems_pv_vermogen') | float(0) %}
+          {% set base = house * buy %}
+          {% set solar_only = [house - pv, 0] | max * buy - [pv - house, 0] | max * sell %}
+          {{ ((base - solar_only) / 1000) | round(5) }}
+
+      - name: EMS besparing tempo batterij
+        unique_id: ems_besparing_tempo_batterij
+        unit_of_measurement: EUR/h
+        state_class: measurement
+        icon: mdi:home-battery
+        availability: *avail
+        state: >
+          {% set buy = states('sensor.unit_load_cost') | float(0) %}
+          {% set sell = states('sensor.unit_prod_price') | float(0) %}
+          {% set house = states('sensor.ems_huisverbruik_vermogen') | float(0) %}
+          {% set pv = states('sensor.ems_pv_vermogen') | float(0) %}
+          {% set grid = states('sensor.ems_net_vermogen') | float(0) %}
+          {% set solar_only = [house - pv, 0] | max * buy - [pv - house, 0] | max * sell %}
+          {% set actual = [grid, 0] | max * buy - [-grid, 0] | max * sell %}
+          {{ ((solar_only - actual) / 1000) | round(5) }}
+
+sensor:
+  - platform: integration
+    source: sensor.ems_besparing_tempo_totaal
+    name: EMS besparing totaal
+    unique_id: ems_besparing_totaal
+    unit_time: h
+    method: left
+    round: 4
+    max_sub_interval:
+      minutes: 1
+  - platform: integration
+    source: sensor.ems_besparing_tempo_zon
+    name: EMS besparing zon
+    unique_id: ems_besparing_zon
+    unit_time: h
+    method: left
+    round: 4
+    max_sub_interval:
+      minutes: 1
+  - platform: integration
+    source: sensor.ems_besparing_tempo_batterij
+    name: EMS besparing batterij
+    unique_id: ems_besparing_batterij
+    unit_time: h
+    method: left
+    round: 4
+    max_sub_interval:
+      minutes: 1
+
+# net_consumption: de batterijbesparing mag ook dalen (laden uit het net), daarna stijgt ze weer
+utility_meter:
+  ems_besparing_totaal_dag:
+    source: sensor.ems_besparing_totaal
+    cycle: daily
+    net_consumption: true
+  ems_besparing_totaal_maand:
+    source: sensor.ems_besparing_totaal
+    cycle: monthly
+    net_consumption: true
+  ems_besparing_totaal_jaar:
+    source: sensor.ems_besparing_totaal
+    cycle: yearly
+    net_consumption: true
+  ems_besparing_zon_dag:
+    source: sensor.ems_besparing_zon
+    cycle: daily
+    net_consumption: true
+  ems_besparing_zon_maand:
+    source: sensor.ems_besparing_zon
+    cycle: monthly
+    net_consumption: true
+  ems_besparing_batterij_dag:
+    source: sensor.ems_besparing_batterij
+    cycle: daily
+    net_consumption: true
+  ems_besparing_batterij_maand:
+    source: sensor.ems_besparing_batterij
+    cycle: monthly
+    net_consumption: true

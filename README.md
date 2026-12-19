@@ -11,6 +11,7 @@ Scripts en kennis uit mijn eigen slimme huis, opgeschoond zodat jij ze kunt gebr
 | [`homey-backup-homeyscript/`](homey-backup-homeyscript/) | Zet elke nacht al je Homey-flows als JSON in GitHub, met versiegeschiedenis. **Werkt ook op de Homey Pro (Early 2019)**, die geen API-sleutels heeft. | Homey-gebruikers |
 | [`ha-backup-synology/`](ha-backup-synology/) | Backupcontainer voor een Synology NAS: zet je Home Assistant-config (incl. packages) elke nacht in GitHub. Wachtwoorden en webhooks worden weggelakt. | HA + Synology |
 | [`ems-emhass-thuisbatterij/`](ems-emhass-thuisbatterij/) | Een compleet energiemanagementsysteem in HA voor een thuisbatterij: EMHASS plant op basis van dynamische stroomprijzen en zonprognose, HA voert uit, met veiligheden en bewaking. | Thuisbatterij + dynamisch contract |
+| [`ems-dashboard/`](ems-dashboard/) | Dashboard voor dat EMS: batterij nu, het plan voor de komende uren, stroomprijs per uur en de besparing in euro's (zon en batterij apart). Gebaseerd op het werk van maxxie85. | Gebruikers van het EMS |
 | [`blueprints/`](blueprints/) | 10 blueprints: deurbel (licht en geluid), slimme kachel op stroomprijs, deur automatisch op slot, avondcheck, batterij, melding bij dure stroom, klimaat-schema, licht bij beweging. Importeren met één klik. | Iedereen met HA |
 | [`garmin-grafana-export/`](garmin-grafana-export/) | Garmin-gezondheids- en trainingsdata in InfluxDB + Grafana op de NAS, met een dagelijkse CSV-export en mail. | Sporters met een Garmin |
 
@@ -27,7 +28,7 @@ python3 tools/privacy_scan.py
 Bij elke wijziging draait GitHub Actions:
 - **privacy**: zoekt in de bestanden én in de hele git-geschiedenis naar IP-adressen, e-mailadressen, tokens, webhooks, wachtwoorden en integratie-ID's;
 - **lint**: Python (ruff) en YAML (yamllint);
-- **ha-config-check**: start een echte Home Assistant met de EMS-packages en alle 10 blueprints en controleert of de config geldig is.
+- **ha-config-check**: start een echte Home Assistant met de EMS- en dashboard-packages en alle 10 blueprints en controleert of de config geldig is.
 
 ## Meedoen
 
@@ -46,6 +47,7 @@ Practical scripts from a real smart home (Home Assistant, Homey Pro 2019, Synolo
 - **Homey flow backup via HomeyScript**: nightly backup of all Homey flows to GitHub. Works on the Homey Pro (Early 2019), which has no API keys.
 - **Home Assistant backup container for Synology**: nightly config backup to GitHub via Samba, with secrets redacted.
 - **Home battery EMS with EMHASS**: price- and solar-forecast-driven battery control with safety interlocks and monitoring (Dutch comments).
+- **EMS dashboard**: battery status, the EMHASS plan chart, hourly prices and savings in euros (solar and battery separately). Based on the work of maxxie85.
 - **10 blueprints**: doorbell light/sound, price-aware heater, auto-lock, night check, low battery, expensive-power warning, climate schedule, motion fade-out, temporary full light with state restore.
 - **Garmin → InfluxDB → Grafana** with daily CSV export and e-mail.
 

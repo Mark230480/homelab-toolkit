@@ -28,7 +28,7 @@ jobs:
       - run: ruff check .
       - run: >
           yamllint -d "{extends: relaxed, rules: {line-length: disable}}"
-          ems-emhass-thuisbatterij blueprints garmin-grafana-export ha-backup-synology ci .github
+          ems-emhass-thuisbatterij ems-dashboard blueprints garmin-grafana-export ha-backup-synology ci .github
 
   ha-config-check:
     runs-on: ubuntu-latest
@@ -39,6 +39,7 @@ jobs:
           mkdir -p ci-run/packages ci-run/blueprints/automation
           cp ci/ha-test/configuration.yaml ci/ha-test/automations.yaml ci-run/
           cp ems-emhass-thuisbatterij/packages/*.yaml ci-run/packages/
+          cp ems-dashboard/packages/*.yaml ci-run/packages/
           cp -r blueprints/automation/homelab-toolkit ci-run/blueprints/automation/
       - uses: frenck/action-home-assistant@v1
         with:

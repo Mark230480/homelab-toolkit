@@ -1,0 +1,48 @@
+# Besparing: tegels + staafgrafiek per dag (ingebouwde statistics-graph kaart).
+# Nodig: Mushroom (HACS), packages/ems_besparing.yaml.
+# Naar het voorbeeld van maxxie85 (github.com/maxxie85/HA-templates, MIT).
+type: vertical-stack
+cards:
+  - type: custom:mushroom-title-card
+    title: Besparing
+    subtitle: Zon en batterij t.o.v. alles inkopen
+  - type: grid
+    columns: 3
+    square: false
+    cards:
+      - type: custom:mushroom-template-card
+        primary: "€{{ '%.2f' | format(states('sensor.ems_besparing_totaal_dag') | float(0)) }}"
+        secondary: Vandaag
+        icon: mdi:piggy-bank
+        icon_color: green
+        color: green
+      - type: custom:mushroom-template-card
+        primary: "€{{ '%.2f' | format(states('sensor.ems_besparing_totaal_maand') | float(0)) }}"
+        secondary: Deze maand
+        icon: mdi:calendar-month
+        icon_color: green
+        color: green
+      - type: custom:mushroom-template-card
+        primary: "€{{ '%.0f' | format(states('sensor.ems_besparing_totaal_jaar') | float(0)) }}"
+        secondary: Dit jaar
+        icon: mdi:calendar
+        icon_color: green
+        color: green
+  - type: custom:mushroom-template-card
+    primary: Vandaag
+    secondary: >-
+      Zon €{{ '%.2f' | format(states('sensor.ems_besparing_zon_dag') | float(0)) }} ·
+      Batterij €{{ '%.2f' | format(states('sensor.ems_besparing_batterij_dag') | float(0)) }}
+    icon: mdi:chart-donut
+  - type: statistics-graph
+    title: Besparing per dag
+    chart_type: bar
+    period: day
+    days_to_show: 30
+    stat_types:
+      - change
+    entities:
+      - entity: sensor.ems_besparing_zon
+        name: Zon
+      - entity: sensor.ems_besparing_batterij
+        name: Batterij
