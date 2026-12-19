@@ -43,6 +43,12 @@ Gebouwd en dagelijks in gebruik met een **Anker SOLIX Solarbank Max AC**, zonnep
 
 De volledige versiegeschiedenis met de reden van elke wijziging staat bovenaan `ems_emhass.yaml`.
 
+## Getest
+
+De beslislogica heeft automatische tests: negatieve prijs, lege en volle batterij, een dure prijspiek, een plan dat te oud
+is, droogloop en meer. Ze draaien op GitHub bij elke wijziging, in een echte Home Assistant maar zonder echte batterij.
+Zie [`tests/`](tests/README.md).
+
 ## Benodigd
 
 - Home Assistant met **packages** aan:
