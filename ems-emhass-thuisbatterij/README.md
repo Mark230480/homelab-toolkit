@@ -40,6 +40,8 @@ Gebouwd en dagelijks in gebruik met een **Anker SOLIX Solarbank Max AC**, zonnep
 - **Onderhoudsladen:** onder 12% SOC laden tot 18%, in het goedkoopste uur, of direct onder 8%.
 - **Morgenprijzen pas na 14:05 ophalen:** eerder bestaan ze niet en krijg je foutmeldingen.
 - **Zonder salderen vanaf 2027:** de terugleververgoeding gaat automatisch mee.
+- **Laadvloer** (`input_number.ems_laadvloer`, advies 500 W): laden met weinig vermogen kost veel verlies. Gemeten op dezelfde batterij: 200 W haalt ~79% rendement, 1000-2000 W ~92%. Zonoverschot laden start pas boven de laadvloer, en een klein laadplan wordt laden op de laadvloer. 0 = uit. Idee en metingen van maxxie85.
+- **48 uur vooruit plannen** (`input_number.ems_emhass_horizon`, 24 of 48): zo ziet EMHASS ook een goedkoop weekend na dure werkdagen. Prijzen die nog niet bekend zijn, worden gevuld met dezelfde uren van gisteren. Elk kwartier komt er een nieuw plan, dus de echte prijzen nemen het vanzelf over.
 
 De volledige versiegeschiedenis met de reden van elke wijziging staat bovenaan `ems_emhass.yaml`.
 
