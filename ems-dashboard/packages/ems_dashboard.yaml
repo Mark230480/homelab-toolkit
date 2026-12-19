@@ -1,0 +1,181 @@
+# packages/ems_dashboard.yaml
+# Hulpsensoren voor het EMS-dashboard (map dashboard/).
+# Gebaseerd op het werk van maxxie85 (github.com/maxxie85/HA-templates, MIT),
+# omgezet naar de vaste namen van ems-emhass-thuisbatterij (ems_bronnen.yaml).
+#
+#   sensor.ems_plan_modus      : Ontladen / Laden / Vasthouden / Zelfverbruik / Regels-brein / Geen plan
+#   sensor.ems_batterij_setpunt: het vermogen dat de sturing het laatst naar de batterij stuurde (+ ontladen, - laden)
+#   sensor.ems_plan_grafiek    : het EMHASS-plan als nette lijsten {t: ISO-tijd, v: getal} voor de grafiek.
+#                                EMHASS schrijft waarden als tekst; deze sensor maakt er getallen van.
+#                                price = bekende prijs, price_est = uur zonder bekende prijs (geschat).
+#   sensor.ems_prijzen_grafiek : all-in inkoopprijs per uur voor gisteren, vandaag en morgen.
+#
+# Houd de twee grafieksensoren uit de database (grote attributen):
+#   recorder:
+#     exclude:
+#       entities:
+#         - sensor.ems_plan_grafiek
+#         - sensor.ems_prijzen_grafiek
+
+template:
+  - sensor:
+      - name: "EMS plan modus"
+        unique_id: ems_plan_modus
+        icon: mdi:home-battery
+        state: >
+          {% set s = 'sensor.p_batt_forecast' %}
+          {% set drempel = states('input_number.ems_emhass_drempel') | float(100) %}
+          {% set plan = states('sensor.ems_emhass_plan_nu') | float(0) %}
+          {% set vers = states[s] is not none
+                        and (now() - states[s].last_reported).total_seconds() < 2400
+                        and is_state('sensor.optim_status', 'Optimal') %}
+          {% if is_state('input_boolean.ems_emhass_actief', 'off') %}Regels-brein
+          {% elif not vers or not has_value('sensor.ems_emhass_plan_nu') %}Geen plan
+          {% elif is_state('input_boolean.ems_emhass_onderhoud', 'on') and states('sensor.ems_batterij_soc') | float(50) < 18 %}Onderhoudsladen
+          {% elif plan > drempel %}Ontladen
+          {% elif plan < 0 - drempel %}Laden van net
+          {% elif states('sensor.p_grid_forecast') | float(0) > 20 %}Vasthouden
+          {% else %}Zelfverbruik
+          {% endif %}
+
+      - name: "EMS batterij setpunt"
+        unique_id: ems_batterij_setpunt
+        unit_of_measurement: W
+        device_class: power
+        state_class: measurement
+        availability: "{{ has_value('input_number.ems_laatst_gezet') }}"
+        state: "{{ states('input_number.ems_laatst_gezet') | float(0) | round(0) }}"
+
+  - triggers:
+      - trigger: state
+        entity_id:
+          - sensor.p_batt_forecast
+          - sensor.soc_batt_forecast
+          - sensor.p_load_forecast
+          - sensor.p_pv_forecast
+          - sensor.unit_load_cost
+          - sensor.ems_prijzen_markt
+      - trigger: homeassistant
+        event: start
+      - trigger: event
+        event_type: event_template_reloaded
+    sensor:
+      - name: "EMS plan grafiek"
+        unique_id: ems_plan_grafiek
+        icon: mdi:chart-timeline-variant
+        state: >
+          {{ (state_attr('sensor.p_batt_forecast', 'battery_scheduled_power') or []) | count }}
+        attributes:
+          plan: >
+            {% set lim = now() + timedelta(hours=48) %}
+            {% set ns = namespace(o=[]) %}
+            {% for r in state_attr('sensor.p_batt_forecast', 'battery_scheduled_power') or [] %}
+              {% set ts = as_datetime(r.date) %}
+              {% if ts is not none and ts < lim %}
+                {% set ns.o = ns.o + [{'t': ts.isoformat(), 'v': r.p_batt_forecast | float(0) | round(0)}] %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.o }}
+          soc: >
+            {% set lim = now() + timedelta(hours=48) %}
+            {% set ns = namespace(o=[]) %}
+            {% for r in state_attr('sensor.soc_batt_forecast', 'battery_scheduled_soc') or [] %}
+              {% set ts = as_datetime(r.date) %}
+              {% if ts is not none and ts < lim %}
+                {% set ns.o = ns.o + [{'t': ts.isoformat(), 'v': r.soc_batt_forecast | float(0) | round(1)}] %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.o }}
+          load: >
+            {% set lim = now() + timedelta(hours=48) %}
+            {% set ns = namespace(o=[]) %}
+            {% for r in state_attr('sensor.p_load_forecast', 'forecasts') or [] %}
+              {% set ts = as_datetime(r.date) %}
+              {% if ts is not none and ts < lim %}
+                {% set ns.o = ns.o + [{'t': ts.isoformat(), 'v': r.p_load_forecast | float(0) | round(0)}] %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.o }}
+          pv: >
+            {% set lim = now() + timedelta(hours=48) %}
+            {% set ns = namespace(o=[]) %}
+            {% for r in state_attr('sensor.p_pv_forecast', 'forecasts') or [] %}
+              {% set ts = as_datetime(r.date) %}
+              {% if ts is not none and ts < lim %}
+                {% set ns.o = ns.o + [{'t': ts.isoformat(), 'v': r.p_pv_forecast | float(0) | round(0)}] %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.o }}
+          # Bekend = het uur staat in sensor.ems_prijzen_markt. Anders vult ems_emhass.yaml het met de prijs van gisteren.
+          price: >
+            {% set bekend = dict(state_attr('sensor.ems_prijzen_markt', 'uren') or []) %}
+            {% set lim = now() + timedelta(hours=48) %}
+            {% set ns = namespace(o=[]) %}
+            {% for r in state_attr('sensor.unit_load_cost', 'unit_load_cost_forecasts') or [] %}
+              {% set ts = as_datetime(r.date) %}
+              {% if ts is not none and ts < lim and (as_timestamp(ts) | int) in bekend %}
+                {% set ns.o = ns.o + [{'t': ts.isoformat(), 'v': r.unit_load_cost | float(0) | round(4)}] %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.o }}
+          price_est: >
+            {% set bekend = dict(state_attr('sensor.ems_prijzen_markt', 'uren') or []) %}
+            {% set lim = now() + timedelta(hours=48) %}
+            {% set ns = namespace(o=[]) %}
+            {% for r in state_attr('sensor.unit_load_cost', 'unit_load_cost_forecasts') or [] %}
+              {% set ts = as_datetime(r.date) %}
+              {% if ts is not none and ts < lim and (as_timestamp(ts) | int) not in bekend %}
+                {% set ns.o = ns.o + [{'t': ts.isoformat(), 'v': r.unit_load_cost | float(0) | round(4)}] %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.o }}
+
+  - triggers:
+      - trigger: state
+        entity_id: sensor.ems_prijzen_markt
+      - trigger: time_pattern
+        hours: "/1"
+      - trigger: homeassistant
+        event: start
+      - trigger: event
+        event_type: event_template_reloaded
+    sensor:
+      - name: "EMS prijzen grafiek"
+        unique_id: ems_prijzen_grafiek
+        icon: mdi:currency-eur
+        unit_of_measurement: "€/kWh"
+        state: "{{ states('sensor.unit_load_cost') }}"
+        attributes:
+          # Zelfde all-in formule als prijs_in in ems_emhass.yaml (beursprijs + btw + energiebelasting + inkoopvergoeding).
+          # AANPASSEN: dezelfde getallen als in ems_emhass.yaml.
+          allin: >
+            {% set eb27 = states('input_number.ems_emhass_energiebelasting_2027') | float(0) %}
+            {% set eb27 = eb27 if eb27 > 0.01 else 0.11085 %}
+            {% set ns = namespace(o=[]) %}
+            {% for t, m in state_attr('sensor.ems_prijzen_markt', 'uren') or [] %}
+              {% set oud = (t | timestamp_custom('%Y') | int) < 2027 %}
+              {% set prijs = m * 1.21 + (0.11085 + 0.01989 if oud else eb27 + 0.01936) %}
+              {% set ns.o = ns.o + [{'t': (t | timestamp_local), 'v': prijs | round(4)}] %}
+            {% endfor %}
+            {{ ns.o }}
+
+automation:
+  # Minimum SOC gewijzigd op het dashboard: meteen een nieuw plan laten maken (anders wacht je tot het volgende kwartier).
+  - id: ems_dashboard_soc_min_herplannen
+    alias: "EMS dashboard: direct herplannen na nieuwe minimum SOC"
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: input_number.ems_soc_min
+        for:
+          seconds: 5
+    conditions:
+      - condition: state
+        entity_id: input_boolean.ems_emhass_actief
+        state: "on"
+    actions:
+      - action: automation.trigger
+        target:
+          entity_id: automation.emhass_plan_berekenen_elk_kwartier
+        data:
+          skip_condition: false

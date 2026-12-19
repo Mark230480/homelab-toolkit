@@ -1,0 +1,54 @@
+# Stroomprijs vandaag + morgen (all-in), met kleur van goedkoop (groen) naar duur (rood).
+# Nodig: Statistics Graph Chart Card (HACS), packages/ems_dashboard.yaml (sensor.ems_prijzen_grafiek).
+# De all-in prijs wordt in ems_dashboard.yaml berekend, met dezelfde getallen als ems_emhass.yaml.
+# Naar het voorbeeld van maxxie85 (github.com/maxxie85/HA-templates, MIT).
+type: custom:statistics-graph-chart-card
+card_header: Stroomprijs vandaag
+now_line_style: dashed
+show_tooltip_total: false
+hours_to_show: 1
+points_per_hour: 4
+tooltip_match_axis: false
+tooltip_order: default
+height: 260
+update_interval: 60
+lower_bound: ~0.3
+y_axis_decimals: 2
+axis_style: native
+x_grid_style: dashed
+y_grid_style: dashed
+align_header: center
+entities:
+  - entity: sensor.ems_prijzen_grafiek
+    name: Totaalprijs
+    data_attribute: allin
+    data_time_field: t
+    data_value_field: v
+    data_time_unit: iso
+    graph_type: bar
+    color: '#75ba75'
+    decimals: 3
+    unit: €/kWh
+    show_average: true
+    show_state: false
+    hide_name: true
+    color_thresholds:
+      enabled: true
+      relative: true
+      values:
+        - value: 0
+          color: "#4caf50"
+        - value: 50
+          color: "#ffeb3b"
+        - value: 100
+          color: "#f44336"
+  - entity: sensor.electricity_price_current_market_price
+    name: Kale beursprijs
+    color: '#d43f3a'
+    decimals: 3
+    show_graph: false
+  - entity: sensor.unit_load_cost
+    name: Totale stroomprijs
+    color: '#9c27b0'
+    decimals: 3
+    show_graph: false
