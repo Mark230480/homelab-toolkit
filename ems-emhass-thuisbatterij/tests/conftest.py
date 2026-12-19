@@ -127,6 +127,7 @@ async def ems(hass: HomeAssistant):
         brein: bool = True,
         emhass: bool = False,
         automations: tuple[str, ...] = (),
+        extra_sensoren: tuple[str, ...] = (),
     ) -> Batterij:
         helpers = laad_package("ems_helpers")
         uitvoer = laad_package("ems_uitvoer")
@@ -146,7 +147,7 @@ async def ems(hass: HomeAssistant):
                 sensoren = [
                     s
                     for s in blok.get("sensor", [])
-                    if s.get("unique_id") == "ems_emhass_plan_nu"
+                    if s.get("unique_id") in ("ems_emhass_plan_nu", *extra_sensoren)
                 ]
                 if sensoren and "trigger" not in blok and "triggers" not in blok:
                     templates.append({"sensor": sensoren})

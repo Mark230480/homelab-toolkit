@@ -1,4 +1,14 @@
-# packages/ems_emhass.yaml  (versie 2.7, 13-12-2026)
+# packages/ems_emhass.yaml  (versie 2.8, 19-12-2026)
+# Nieuw in 2.8 (idee van maxxie85 op r/thuisbatterij):
+#  - Laadvloer (input_number.ems_laadvloer, 0 = uit). Gemeten bij maxxie85 op dezelfde batterij: laden met 200 W haalt
+#    ~79% rendement, 500-800 W ~86%, 1000-2000 W ~92%. Een vast verlies van 30-60 W weegt bij weinig vermogen zwaar.
+#    Zonoverschot laden start nu pas boven de laadvloer en stopt onder laadvloer - 100 W (bij 0 blijft 150/50 W).
+#    Een klein laadplan van EMHASS (minder dan de laadvloer) wordt laden OP de laadvloer.
+#  - Planningshorizon 24 of 48 uur (input_number.ems_emhass_horizon). Met 48 uur ziet EMHASS bijvoorbeeld een goedkoop
+#    weekend na dure werkdagen. Onbekende prijzen worden gevuld met dezelfde uren van gisteren (of eergisteren), de
+#    zonprognose voor overmorgen komt uit Solcast dag 3 (of morgen als die uit staat). EMHASS krijgt dan
+#    delta_forecast_daily = 2 mee. Elk kwartier wordt opnieuw gepland, dus echte prijzen vervangen de schatting vanzelf.
+#  - "EMS laden prijs ok": zoeken naar het eerste ontlaaduur werkt nu ook met een plan langer dan 24 uur.
 # Nieuw in 2.7:
 #  - EMHASS krijgt de ondergrens ems_soc_min mee (battery_minimum_state_of_charge, runtime-sleutel volgens de EMHASS-
 #    documentatie). Voorheen gold de EMHASS-standaard van 10%: het plan van 13-12 ontlaadde om 19:00 tot 10,2%, terwijl
@@ -171,6 +181,22 @@ input_number:
     step: 1
     unit_of_measurement: "%"
     mode: box
+  # v2.8: 24 = zoals voorheen, 48 = twee dagen vooruit plannen.
+  ems_emhass_horizon:
+    name: EMHASS planningshorizon
+    min: 24
+    max: 48
+    step: 24
+    unit_of_measurement: h
+    mode: box
+  # v2.8: laden onder dit vermogen kost veel verlies. 0 = uit, advies 500 W.
+  ems_laadvloer:
+    name: EMS laadvloer (minimaal laadvermogen)
+    min: 0
+    max: 1500
+    step: 50
+    unit_of_measurement: W
+    mode: box
   # Zodra bekend invullen (incl. btw). Zolang dit 0 is rekent EMHASS met het bedrag van 2026 (0,11085).
   ems_emhass_energiebelasting_2027:
     name: EMHASS energiebelasting 2027 incl. btw
@@ -277,20 +303,23 @@ template:
         availability: >
           {% set d = dict(state_attr('sensor.ems_prijzen_markt', 'uren') or []) %}
           {% set nu = (now().timestamp() // 3600 * 3600) | int %}
+          {% set H = states('input_number.ems_emhass_horizon') | int(24) %}{% set H = 48 if H >= 48 else 24 %}
           {% set ns = namespace(n=0) %}
-          {% for h in range(24) %}
+          {% for h in range(H) %}
             {% set t = nu + h * 3600 %}
-            {% if t in d or (t - 86400) in d %}{% set ns.n = ns.n + 1 %}{% endif %}
+            {% if t in d or (t - 86400) in d or (t - 172800) in d %}{% set ns.n = ns.n + 1 %}{% endif %}
           {% endfor %}
-          {{ ns.n == 24 and (state_attr('sensor.solcast_pv_forecast_voorspelling_vandaag', 'detailedHourly') or []) | length > 0 }}
+          {{ ns.n == H and (state_attr('sensor.solcast_pv_forecast_voorspelling_vandaag', 'detailedHourly') or []) | length > 0 }}
         state: >
-          24
+          {% set H = states('input_number.ems_emhass_horizon') | int(24) %}{% set H = 48 if H >= 48 else 24 %}
+          {{ H }}
         attributes:
           morgen_geschat: >
             {% set d = dict(state_attr('sensor.ems_prijzen_markt', 'uren') or []) %}
             {% set nu = (now().timestamp() // 3600 * 3600) | int %}
+            {% set H = states('input_number.ems_emhass_horizon') | int(24) %}{% set H = 48 if H >= 48 else 24 %}
             {% set ns = namespace(geschat=false) %}
-            {% for h in range(24) %}
+            {% for h in range(H) %}
               {% if (nu + h * 3600) not in d %}{% set ns.geschat = true %}{% endif %}
             {% endfor %}
             {{ ns.geschat }}
@@ -299,10 +328,11 @@ template:
             {% set nu = (now().timestamp() // 3600 * 3600) | int %}
             {% set eb27 = states('input_number.ems_emhass_energiebelasting_2027') | float(0) %}
             {% set eb27 = eb27 if eb27 > 0.01 else 0.11085 %}
+            {% set H = states('input_number.ems_emhass_horizon') | int(24) %}{% set H = 48 if H >= 48 else 24 %}
             {% set ns = namespace(l=[]) %}
-            {% for h in range(24) %}
+            {% for h in range(H) %}
               {% set t = nu + h * 3600 %}
-              {% set m = d.get(t, d.get(t - 86400)) %}
+              {% set m = d.get(t, d.get(t - 86400, d.get(t - 172800))) %}
               {% if m is not none %}
                 {% set oud = (t | timestamp_custom('%Y') | int) < 2027 %}
                 {# afnemen: beursprijs + btw + energiebelasting + inkoopvergoeding #}
@@ -317,10 +347,11 @@ template:
             {% set nu = (now().timestamp() // 3600 * 3600) | int %}
             {% set eb27 = states('input_number.ems_emhass_energiebelasting_2027') | float(0) %}
             {% set eb27 = eb27 if eb27 > 0.01 else 0.11085 %}
+            {% set H = states('input_number.ems_emhass_horizon') | int(24) %}{% set H = 48 if H >= 48 else 24 %}
             {% set ns = namespace(l=[]) %}
-            {% for h in range(24) %}
+            {% for h in range(H) %}
               {% set t = nu + h * 3600 %}
-              {% set m = d.get(t, d.get(t - 86400)) %}
+              {% set m = d.get(t, d.get(t - 86400, d.get(t - 172800))) %}
               {% if m is not none %}
                 {% set oud = (t | timestamp_custom('%Y') | int) < 2027 %}
                 {# terugleveren: 2026 met jaarsaldering van de energiebelasting, vanaf 2027 zonder #}
@@ -333,7 +364,11 @@ template:
           pv: >
             {% set factor = states('input_number.ems_emhass_pv_factor') | float(1) %}
             {% set ns = namespace(uren=[]) %}
-            {% for sens in ['sensor.solcast_pv_forecast_voorspelling_vandaag', 'sensor.solcast_pv_forecast_voorspelling_morgen'] %}
+            {% set H = states('input_number.ems_emhass_horizon') | int(24) %}{% set H = 48 if H >= 48 else 24 %}
+            {# Dag 3 (overmorgen) staat in Solcast standaard uit. Ontbreekt hij, dan herhalen we morgen. #}
+            {% set dag3 = 'sensor.solcast_pv_forecast_voorspelling_dag_3' %}
+            {% set dag3 = dag3 if (state_attr(dag3, 'detailedHourly') or []) | length > 0 else 'sensor.solcast_pv_forecast_voorspelling_morgen' %}
+            {% for sens in ['sensor.solcast_pv_forecast_voorspelling_vandaag', 'sensor.solcast_pv_forecast_voorspelling_morgen', dag3] %}
               {% set df = state_attr(sens, 'detailedHourly') or [] %}
               {% set k = namespace(dag=[]) %}
               {% for u in range(24) %}
@@ -345,7 +380,7 @@ template:
               {% endfor %}
               {% set ns.uren = ns.uren + k.dag %}
             {% endfor %}
-            {{ ns.uren[now().hour:now().hour + 24] }}
+            {{ ns.uren[now().hour:now().hour + H] }}
           # Huisverbruik per uur voor de komende 24 uur: geleerd profiel (werkdag of weekend per uur).
           # Ontbreekt het profiel, dan de vaste basislast.
           load: >
@@ -353,8 +388,9 @@ template:
             {% set basis = states('input_number.ems_emhass_basislast') | float(1600) %}
             {% set w = states('input_text.ems_huisprofiel_werkdag').split(';') | map('float', 0) | list %}
             {% set e = states('input_text.ems_huisprofiel_weekend').split(';') | map('float', 0) | list %}
+            {% set H = states('input_number.ems_emhass_horizon') | int(24) %}{% set H = 48 if H >= 48 else 24 %}
             {% set ns = namespace(l=[]) %}
-            {% for h in range(24) %}
+            {% for h in range(H) %}
               {% set t = nu + timedelta(hours=h) %}
               {% set prof = e if t.weekday() >= 5 else w %}
               {% set v = prof[t.hour] if prof | length == 24 else basis %}
@@ -405,11 +441,12 @@ template:
           {% set idx = state_attr('sensor.ems_emhass_plan_nu', 'planpunt') | int(0) %}
           {% set drempel = states('input_number.ems_emhass_drempel') | float(100) %}
           {% set nu_t = (now().timestamp() // 3600 * 3600) | int %}
-          {% set ns = namespace(laagste=999, nu_p=none, n=24) %}
+          {% set ns = namespace(laagste=999, nu_p=none, n=24, gevonden=false) %}
           {% if l is not string %}
             {% for i in range(idx, l | length) %}
-              {% if ns.n == 24 and (l[i].p_batt_forecast | float(0)) > drempel %}
+              {% if not ns.gevonden and (l[i].p_batt_forecast | float(0)) > drempel %}
                 {% set ns.n = [i - idx, 1] | max %}
+                {% set ns.gevonden = true %}
               {% endif %}
             {% endfor %}
           {% endif %}
@@ -540,11 +577,13 @@ automation:
         data:
           payload: >
             {% set inv = 'sensor.ems_emhass_invoer' %}
+            {% set H = states(inv) | int(24) %}
+            {% set H = 48 if H >= 48 else 24 %}
             {% set d = {
-              "pv_power_forecast": state_attr(inv, 'pv')[:24],
-              "load_cost_forecast": state_attr(inv, 'prijs_in')[:24],
-              "prod_price_forecast": state_attr(inv, 'prijs_uit')[:24],
-              "prediction_horizon": 24,
+              "pv_power_forecast": state_attr(inv, 'pv')[:H],
+              "load_cost_forecast": state_attr(inv, 'prijs_in')[:H],
+              "prod_price_forecast": state_attr(inv, 'prijs_uit')[:H],
+              "prediction_horizon": H,
               "soc_init": (states('sensor.ems_batterij_soc') | float(50) / 100) | round(3),
               "soc_final": (states('input_number.ems_emhass_soc_eind') | float(25) / 100) | round(3),
               "battery_maximum_state_of_charge": (states('input_number.ems_emhass_soc_max') | float(100) / 100) | round(3),
@@ -552,7 +591,11 @@ automation:
               "weight_battery_discharge": 0.03
             } %}
             {% if is_state('input_boolean.ems_emhass_eigen_load', 'on') %}
-              {% set d = dict(d, load_power_forecast=state_attr(inv, 'load')[:24]) %}
+              {% set d = dict(d, load_power_forecast=state_attr(inv, 'load')[:H]) %}
+            {% endif %}
+            {# v2.8: bij 48 uur moet EMHASS ook 2 dagen voorspelling verwachten #}
+            {% if H > 24 %}
+              {% set d = dict(d, delta_forecast_daily=2) %}
             {% endif %}
             {{ d | tojson }}
       - delay: "00:00:05"
@@ -618,6 +661,8 @@ automation:
             {% set stap = [states('input_number.ems_stap_w') | float(100), 1] | max %}
             {% set onderhoud = is_state('input_boolean.ems_emhass_onderhoud', 'on') %}
             {% set laadt = laatst | float(0) < 0 %}
+            {# v2.8: laadvloer. Laden met weinig vermogen kost veel verlies (vast verlies van 30-60 W). 0 = uit. #}
+            {% set vloer = [states('input_number.ems_laadvloer') | float(0), 0] | max %}
             {% set d = dict(state_attr('sensor.ems_prijzen_markt', 'uren') or []) %}
             {% set nu_t = (now().timestamp() // 3600 * 3600) | int %}
             {% set ns = namespace(laagste=999, nu_p=none) %}
@@ -642,9 +687,12 @@ automation:
               {% set pp = state_attr('sensor.ems_emhass_plan_nu', 'planpunt') | int(1) %}
               {% set rest = 60 - m0 if pp == 0 else 60 %}
               {% set w = [plan * 60 / rest, 0 - maxl] | max if (prijs_ok and (laadt or s < s_max - 10)) else 0 %}
+              {# v2.8: een klein laadplan wordt sneller laden op de laadvloer; het volgende plan houdt daar rekening mee #}
+              {% if w < 0 and w > 0 - vloer %}{% set w = 0 - ([vloer, maxl] | min) %}{% endif %}
             {% elif onderhoud and s < 18 and goedkoop %}
               {% set w = 0 - ([1500, maxl] | min) %}
-            {% elif is_state('input_boolean.ems_emhass_volg_zon', 'on') and (huis < -150 or (laadt and huis < -50)) %}
+            {% elif is_state('input_boolean.ems_emhass_volg_zon', 'on')
+                    and (huis < 0 - ([150, vloer] | max) or (laadt and huis < 0 - ([50, vloer - 100] | max))) %}
               {% set w = [huis, 0 - maxl] | max %}
             {% else %}
               {% set w = 0 %}
