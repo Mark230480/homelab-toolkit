@@ -36,6 +36,7 @@ Gebouwd en dagelijks in gebruik met een **Anker SOLIX Solarbank Max AC**, zonnep
 - **Planbedrag corrigeren voor het restant van het uur:** EMHASS rekent elk kwartier alsof er nog een heel uur te gaan is. Zonder correctie laad je maar ~68% van het geplande vermogen.
 - **Begrenzen op wat de batterij nú toelaat:** de Anker-integratie geeft een wisselende maximale laad- en ontlaadwaarde (afhankelijk van de SOC). Elke opdracht daarboven wordt geweigerd. De sturing begrenst daarom op dat attribuut.
 - **Slijtagekosten meegeven** (3 ct/kWh), zodat EMHASS geen ritjes plant die netto niets opleveren.
+- **Laad- en ontlaadrendement meegeven** (0,9 per kant, ~81% heen en terug, zelf gemeten). EMHASS rekent anders met 0,95 per kant en plant dan ritjes die het verlies niet terugverdienen.
 - **Prijsslot:** na ontladen op een duur moment niet meteen bijladen, maar pas in een goedkoop uur.
 - **Onderhoudsladen:** onder 12% SOC laden tot 18%, in het goedkoopste uur, of direct onder 8%.
 - **Morgenprijzen pas na 14:05 ophalen:** eerder bestaan ze niet en krijg je foutmeldingen.
