@@ -1,4 +1,11 @@
-# packages/ems_emhass.yaml  (versie 2.8, 19-12-2026)
+# packages/ems_emhass.yaml  (versie 2.9, 20-12-2026)
+# Nieuw in 2.9 (tip van een lezer op Reddit):
+#  - EMHASS krijgt het laad- en ontlaadrendement mee: battery_charge_efficiency en battery_discharge_efficiency, elk 0,9.
+#    Zonder deze sleutels rekent EMHASS met 0,95 per kant (~90% heen en terug). Gemeten van 28-11 t/m 18-12:
+#    58,4 kWh geladen en 47,3 kWh ontladen = ~81% heen en terug (0,9 x 0,9). Met de 3 ct slijtage moet ontladen nu
+#    minstens ~(laadprijs / 0,81) + 0,03 opleveren, dus EMHASS slaat ritjes met weinig prijsverschil vaker over.
+#    Meet je zelf een ander rendement? Pas beide getallen aan (wortel van je eigen rondrendement).
+#    Verder niets gewijzigd t.o.v. 2.8.
 # Nieuw in 2.8 (idee van maxxie85 op r/thuisbatterij):
 #  - Laadvloer (input_number.ems_laadvloer, 0 = uit). Gemeten bij maxxie85 op dezelfde batterij: laden met 200 W haalt
 #    ~79% rendement, 500-800 W ~86%, 1000-2000 W ~92%. Een vast verlies van 30-60 W weegt bij weinig vermogen zwaar.
@@ -588,7 +595,9 @@ automation:
               "soc_final": (states('input_number.ems_emhass_soc_eind') | float(25) / 100) | round(3),
               "battery_maximum_state_of_charge": (states('input_number.ems_emhass_soc_max') | float(100) / 100) | round(3),
               "battery_minimum_state_of_charge": (states('input_number.ems_soc_min') | float(15) / 100) | round(3),
-              "weight_battery_discharge": 0.03
+              "weight_battery_discharge": 0.03,
+              "battery_charge_efficiency": 0.9,
+              "battery_discharge_efficiency": 0.9
             } %}
             {% if is_state('input_boolean.ems_emhass_eigen_load', 'on') %}
               {% set d = dict(d, load_power_forecast=state_attr(inv, 'load')[:H]) %}
