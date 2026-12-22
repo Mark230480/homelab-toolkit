@@ -1,0 +1,63 @@
+# packages/ems_resultaat.yaml  (versie 1.0, 19-12-2026)
+# Alleen meten: dit pakket stuurt niets en raakt ems_emhass.yaml niet aan.
+# Maakt:
+#  - sensor.ems_accu_resultaat: lopend totaal in euro (ontladen x all-in prijs min laden x all-in prijs, elke minuut)
+#  - sensor.ems_resultaat_dag / _maand / _jaar (utility_meter op dat totaal)
+#  - sensor.ems_rond_trip_rendement: ontlaadenergie / laadenergie van de batterij (levensduur, %)
+# Prijsformule gelijk aan ems_emhass.yaml: beursprijs x 1,21 + energiebelasting + inkoopvergoeding.
+# AANPASSEN: houd de tarieven (eb26, iv26, iv27) gelijk aan prijs_in in ems_emhass.yaml en vervang de
+# energie-entiteiten van de batterij door die van jouw eigen integratie.
+
+template:
+  - triggers:
+      - trigger: time_pattern
+        minutes: "/1"
+    sensor:
+      - name: "EMS accu resultaat"
+        unique_id: ems_accu_resultaat
+        unit_of_measurement: "€"
+        device_class: monetary
+        state_class: total
+        state: >
+          {# AANPASSEN: tarieven van jouw energiecontract (€/kWh incl. btw). Houd gelijk aan prijs_in in ems_emhass.yaml. #}
+          {% set eb26 = 0.11085 %}{# energiebelasting 2026, €/kWh incl. btw #}
+          {% set iv26 = 0.01989 %}{# inkoopvergoeding 2026, €/kWh incl. btw #}
+          {% set iv27 = 0.01936 %}{# inkoopvergoeding 2027, €/kWh incl. btw #}
+          {% set d = dict(state_attr('sensor.ems_prijzen_markt', 'uren') or []) %}
+          {% set t = (now().timestamp() // 3600 * 3600) | int %}
+          {% set m = d.get(t, d.get(t - 86400)) %}
+          {% set b = states('sensor.ems_batterij_vermogen') %}
+          {% set vorig = this.state | float(0) if this is defined and this is not none and is_number(this.state) else 0 %}
+          {% set eb27 = states('input_number.ems_emhass_energiebelasting_2027') | float(0) %}
+          {% set eb27 = eb27 if eb27 > 0.01 else eb26 %}
+          {% if m is none or not is_number(b) %}
+            {{ vorig }}
+          {% else %}
+            {% set toeslag = eb26 + iv26 if now().year < 2027 else eb27 + iv27 %}
+            {% set prijs = m * 1.21 + toeslag %}
+            {{ (vorig + (b | float / 1000 / 60) * prijs) | round(4) }}
+          {% endif %}
+
+  - sensor:
+      # AANPASSEN: standaardnamen van de Anker SOLIX-integratie; vervang door de laad- en ontlaadenergie van jouw batterij.
+      - name: "EMS rond trip rendement"
+        unique_id: ems_rond_trip_rendement
+        unit_of_measurement: "%"
+        icon: mdi:battery-sync
+        availability: >
+          {{ is_number(states('sensor.anker_solix_solarbank_max_ac_laadenergie_van_de_batterij'))
+             and states('sensor.anker_solix_solarbank_max_ac_laadenergie_van_de_batterij') | float(0) > 1 }}
+        state: >
+          {{ (states('sensor.anker_solix_solarbank_max_ac_ontlaadenergie_van_de_batterij') | float(0)
+              / states('sensor.anker_solix_solarbank_max_ac_laadenergie_van_de_batterij') | float(1) * 100) | round(1) }}
+
+utility_meter:
+  ems_resultaat_dag:
+    source: sensor.ems_accu_resultaat
+    cycle: daily
+  ems_resultaat_maand:
+    source: sensor.ems_accu_resultaat
+    cycle: monthly
+  ems_resultaat_jaar:
+    source: sensor.ems_accu_resultaat
+    cycle: yearly

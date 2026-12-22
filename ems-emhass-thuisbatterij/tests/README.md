@@ -17,7 +17,7 @@ kant-en-klaar plan klaar, zoals EMHASS dat zou publiceren. Zo kan alles draaien 
 |---|---|---|
 | `test_regels_brein.py` | Het regels-brein (`ems_brein.yaml`) | negatieve prijs, goedkoop uur, dure prijspiek, lege en volle batterij, prijsbewust uit, meter valt weg |
 | `test_batterij_uitvoer.py` | Het script dat de batterij aanstuurt en de regelaar (`ems_uitvoer.yaml`) | laden/ontladen/standby, nooit meer dan 3500 W, eerst externe modus, droogloop, de hele keten van prijs tot batterij |
-| `test_emhass_sturing.py` | De EMHASS-sturing (`ems_emhass.yaml`) | plan volgen, lege en volle batterij, onderhoudsladen onder 8%, de laadgrens van de Anker, correctie voor het kwartier, plan te oud (30 en 40 minuten), droogloop, laadvloer, planning van 24 en 48 uur |
+| `test_emhass_sturing.py` | De EMHASS-sturing (`ems_emhass.yaml`) | plan volgen, lege en volle batterij, onderhoudsladen onder 8% en voorrang in goedkoopste uur, de laadgrens van de Anker, fasebewaking L1, wachten op nieuw uurplan, correctie voor het kwartier, plan te oud (30 en 40 minuten), droogloop, laadvloer, planning van 24 en 48 uur, tarieven 2026/2027 |
 
 Afspraak overal: **+ = ontladen** (batterij levert aan het huis), **- = laden**.
 

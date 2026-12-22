@@ -231,6 +231,7 @@ async def herbereken(hass: HomeAssistant) -> None:
         "sensor.ems_gewenste_modus",
         "sensor.ems_gewenst_vermogen",
         "sensor.ems_emhass_plan_nu",
+        "sensor.ems_fase_l1_laadruimte",
     ]
     bestaand = [e for e in volgorde if hass.states.get(e) is not None]
     for entiteit in bestaand:

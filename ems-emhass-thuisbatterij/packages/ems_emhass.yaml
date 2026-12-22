@@ -1,12 +1,11 @@
-# packages/ems_emhass.yaml  (versie 2.9, 20-12-2026)
-# Nieuw in 2.9 (tip van een lezer op Reddit):
+# packages/ems_emhass.yaml  (versie 3.3, 22-12-2026)
+# Nieuw in 3.3 (tip van een lezer op Reddit):
 #  - EMHASS krijgt het laad- en ontlaadrendement mee: battery_charge_efficiency en battery_discharge_efficiency, elk 0,9.
 #    Zonder deze sleutels rekent EMHASS met 0,95 per kant (~90% heen en terug). Gemeten van 28-11 t/m 18-12:
 #    58,4 kWh geladen en 47,3 kWh ontladen = ~81% heen en terug (0,9 x 0,9). Met de 3 ct slijtage moet ontladen nu
 #    minstens ~(laadprijs / 0,81) + 0,03 opleveren, dus EMHASS slaat ritjes met weinig prijsverschil vaker over.
 #    Meet je zelf een ander rendement? Pas beide getallen aan (wortel van je eigen rondrendement).
-#    Verder niets gewijzigd t.o.v. 2.8.
-# Nieuw in 2.8 (idee van maxxie85 op r/thuisbatterij):
+# Nieuw in 3.2 (idee van maxxie85 op r/thuisbatterij):
 #  - Laadvloer (input_number.ems_laadvloer, 0 = uit). Gemeten bij maxxie85 op dezelfde batterij: laden met 200 W haalt
 #    ~79% rendement, 500-800 W ~86%, 1000-2000 W ~92%. Een vast verlies van 30-60 W weegt bij weinig vermogen zwaar.
 #    Zonoverschot laden start nu pas boven de laadvloer en stopt onder laadvloer - 100 W (bij 0 blijft 150/50 W).
@@ -16,6 +15,28 @@
 #    zonprognose voor overmorgen komt uit Solcast dag 3 (of morgen als die uit staat). EMHASS krijgt dan
 #    delta_forecast_daily = 2 mee. Elk kwartier wordt opnieuw gepland, dus echte prijzen vervangen de schatting vanzelf.
 #  - "EMS laden prijs ok": zoeken naar het eerste ontlaaduur werkt nu ook met een plan langer dan 24 uur.
+# Nieuw in 3.1:
+#  - Tarieven als variabelen bovenin prijs_in (eb26, iv26, iv27) en prijs_uit (eb26, tk26, tk27).
+#    Een tariefwijziging = alleen dat getal aanpassen. Houd prijs_in gelijk aan allin in ems_dashboard.yaml.
+#  - Ongebruikte eb27-regels uit prijs_uit verwijderd. Uitkomst ongewijzigd.
+# Nieuw in 3.0:
+#  - Fasebewaking L1. Bij een hoofdzekering van 3 x 25 A is 3500 W laden al ca. 16 A op een enkele fase.
+#    Het laadvermogen wordt zo begrensd dat L1 in totaal onder input_number.ems_fase_limiet blijft
+#    (standaard 22 A = 5060 W, gerekend met 230 V; veilig omdat de echte spanning meestal hoger is).
+#    Ruimte voor laden = limiet x 230 - (vermogen L1 volgens de P1-meter + batterijvermogen),
+#    dus wat er op L1 overblijft naast het verbruik zonder de accu.
+#    Geldt voor elke vorm van laden: volgens plan, onderhoudsladen en zonoverschot.
+#    Ontladen wordt niet begrensd (ontladen verlaagt de stroom op L1 juist).
+#    Geen P1-waarde voor L1, dan geldt alleen de gewone laadgrens.
+#  - Nieuwe sensor.ems_fase_l1_laadruimte (W) om op het dashboard te zien hoeveel laadruimte L1 nu heeft.
+#  - ems_fase_limiet heeft bewust wel "initial: 22": een veiligheidsgrens springt na een herstart altijd terug naar 22 A.
+# Nieuw in 2.9:
+#  - Onderhoudsladen (onder 18% in het goedkoopste uur) wordt niet meer geblokkeerd of vertraagd als EMHASS
+#    tegelijkertijd een (klein) laadblok plant terwijl ems_laden_prijs_ok uit staat of minder dan 1500 W vraagt.
+# Nieuw in 2.8:
+#  - Sturing wacht op het hele uur maximaal 90 seconden op het nieuwe uurplan. Tot dat plan er is, blijft de
+#    laatste opdracht staan. Komt er geen nieuw plan, dan gaat de sturing na 90 s verder met het oude plan.
+#    Gemeten 14-12: het plan van 12:00 kwam om 12:00:28 binnen.
 # Nieuw in 2.7:
 #  - EMHASS krijgt de ondergrens ems_soc_min mee (battery_minimum_state_of_charge, runtime-sleutel volgens de EMHASS-
 #    documentatie). Voorheen gold de EMHASS-standaard van 10%: het plan van 13-12 ontlaadde om 19:00 tot 10,2%, terwijl
@@ -188,7 +209,7 @@ input_number:
     step: 1
     unit_of_measurement: "%"
     mode: box
-  # v2.8: 24 = zoals voorheen, 48 = twee dagen vooruit plannen.
+  # v3.2: 24 = zoals voorheen, 48 = twee dagen vooruit plannen.
   ems_emhass_horizon:
     name: EMHASS planningshorizon
     min: 24
@@ -196,7 +217,7 @@ input_number:
     step: 24
     unit_of_measurement: h
     mode: box
-  # v2.8: laden onder dit vermogen kost veel verlies. 0 = uit, advies 500 W.
+  # v3.2: laden onder dit vermogen kost veel verlies. 0 = uit, advies 500 W.
   ems_laadvloer:
     name: EMS laadvloer (minimaal laadvermogen)
     min: 0
@@ -212,6 +233,16 @@ input_number:
     step: 0.00001
     unit_of_measurement: "€/kWh"
     mode: box
+  # v3.0: fasebewaking. Met "initial": na een herstart altijd weer 22 A (veiligheidsgrens).
+  ems_fase_limiet:
+    name: EMS fasebewaking maximale stroom L1
+    min: 10
+    max: 25
+    step: 1
+    initial: 22
+    unit_of_measurement: A
+    mode: box
+    icon: mdi:current-ac
 
 rest_command:
   emhass_mpc:
@@ -331,10 +362,14 @@ template:
             {% endfor %}
             {{ ns.geschat }}
           prijs_in: >
+            {# AANPASSEN: tarieven van jouw energiecontract (€/kWh incl. btw). Houd gelijk aan allin in ems_dashboard.yaml. #}
+            {% set eb26 = 0.11085 %}{# energiebelasting 2026, €/kWh incl. btw #}
+            {% set iv26 = 0.01989 %}{# inkoopvergoeding 2026, €/kWh incl. btw #}
+            {% set iv27 = 0.01936 %}{# inkoopvergoeding 2027, €/kWh incl. btw #}
             {% set d = dict(state_attr('sensor.ems_prijzen_markt', 'uren') or []) %}
             {% set nu = (now().timestamp() // 3600 * 3600) | int %}
             {% set eb27 = states('input_number.ems_emhass_energiebelasting_2027') | float(0) %}
-            {% set eb27 = eb27 if eb27 > 0.01 else 0.11085 %}
+            {% set eb27 = eb27 if eb27 > 0.01 else eb26 %}
             {% set H = states('input_number.ems_emhass_horizon') | int(24) %}{% set H = 48 if H >= 48 else 24 %}
             {% set ns = namespace(l=[]) %}
             {% for h in range(H) %}
@@ -343,17 +378,18 @@ template:
               {% if m is not none %}
                 {% set oud = (t | timestamp_custom('%Y') | int) < 2027 %}
                 {# afnemen: beursprijs + btw + energiebelasting + inkoopvergoeding #}
-                {# AANPASSEN: 0.11085 = energiebelasting 2026 per kWh incl. btw; 0.01989 (2026) en 0.01936 (2027) = inkoopvergoeding van de eigen leverancier #}
-                {% set prijs = m * 1.21 + (0.11085 + 0.01989 if oud else eb27 + 0.01936) %}
+                {% set prijs = m * 1.21 + (eb26 + iv26 if oud else eb27 + iv27) %}
                 {% set ns.l = ns.l + [prijs | round(4)] %}
               {% endif %}
             {% endfor %}
             {{ ns.l }}
           prijs_uit: >
+            {# AANPASSEN: tarieven van jouw energiecontract (€/kWh). #}
+            {% set eb26 = 0.11085 %}{# energiebelasting 2026 (saldering), €/kWh incl. btw #}
+            {% set tk26 = 0.01199 %}{# terugleverkosten 2026, €/kWh #}
+            {% set tk27 = 0.01549 %}{# terugleverkosten 2027, €/kWh #}
             {% set d = dict(state_attr('sensor.ems_prijzen_markt', 'uren') or []) %}
             {% set nu = (now().timestamp() // 3600 * 3600) | int %}
-            {% set eb27 = states('input_number.ems_emhass_energiebelasting_2027') | float(0) %}
-            {% set eb27 = eb27 if eb27 > 0.01 else 0.11085 %}
             {% set H = states('input_number.ems_emhass_horizon') | int(24) %}{% set H = 48 if H >= 48 else 24 %}
             {% set ns = namespace(l=[]) %}
             {% for h in range(H) %}
@@ -362,8 +398,7 @@ template:
               {% if m is not none %}
                 {% set oud = (t | timestamp_custom('%Y') | int) < 2027 %}
                 {# terugleveren: 2026 met jaarsaldering van de energiebelasting, vanaf 2027 zonder #}
-                {# AANPASSEN: 0.01199 (2026) en 0.01549 (2027) = terugleverkosten per kWh van de eigen leverancier #}
-                {% set prijs = m - 0.01199 + 0.11085 if oud else m - 0.01549 %}
+                {% set prijs = m - tk26 + eb26 if oud else m - tk27 %}
                 {% set ns.l = ns.l + [prijs | round(4)] %}
               {% endif %}
             {% endfor %}
@@ -435,6 +470,21 @@ template:
             {{ (now().hour - as_local(t).hour) % 24 }}
           plan_berekend_om: >
             {{ as_local(states.sensor.p_batt_forecast.last_reported).strftime('%H:%M:%S') }}
+
+      # v3.0: hoeveel laadvermogen er nu op fase L1 past binnen ems_fase_limiet (W).
+      # L1 zonder accu = P1-vermogen L1 + batterijvermogen (+ ontladen, - laden).
+      # AANPASSEN: zit jouw batterij op een andere fase of heet je P1-sensor anders, pas sensor.p1_meter_power_phase_1 aan.
+      - name: "EMS fase L1 laadruimte"
+        unique_id: ems_fase_l1_laadruimte
+        unit_of_measurement: W
+        device_class: power
+        icon: mdi:current-ac
+        availability: "{{ is_number(states('sensor.p1_meter_power_phase_1')) }}"
+        state: >
+          {% set l1 = states('sensor.p1_meter_power_phase_1') | float(0) %}
+          {% set b = states('sensor.ems_batterij_vermogen') | float(0) %}
+          {% set limiet = states('input_number.ems_fase_limiet') | float(22) * 230 %}
+          {{ [limiet - (l1 + b), 0] | max | round(0) }}
 
   # Prijsslot: mag er nu uit het net geladen worden? Alleen als het huidige uur niet meer dan 3 ct (excl. btw)
   # duurder is dan het goedkoopste uur tussen nu en het eerstvolgende geplande ontlaaduur (zonder gepland ontladen:
@@ -602,7 +652,7 @@ automation:
             {% if is_state('input_boolean.ems_emhass_eigen_load', 'on') %}
               {% set d = dict(d, load_power_forecast=state_attr(inv, 'load')[:H]) %}
             {% endif %}
-            {# v2.8: bij 48 uur moet EMHASS ook 2 dagen voorspelling verwachten #}
+            {# v3.2: bij 48 uur moet EMHASS ook 2 dagen voorspelling verwachten #}
             {% if H > 24 %}
               {% set d = dict(d, delta_forecast_daily=2) %}
             {% endif %}
@@ -635,6 +685,12 @@ automation:
              and is_number(states('sensor.ems_net_vermogen'))
              and states.sensor.p_batt_forecast is not none
              and (now() - states.sensor.p_batt_forecast.last_reported).total_seconds() < 1800 }}
+      - condition: template
+        value_template: >
+          {# v2.8: op het hele uur even wachten tot het nieuwe uurplan er is (max 90 s) #}
+          {% set uur = now().replace(minute=0, second=0, microsecond=0) %}
+          {% set t0 = states.sensor.p_batt_forecast.last_reported %}
+          {{ not (now() < uur + timedelta(seconds=90) and t0 is not none and t0 < uur) }}
     actions:
       - variables:
           batt: "{{ states('sensor.ems_batterij_vermogen') | float(0) }}"
@@ -665,12 +721,19 @@ automation:
             {% if is_number(md) and md | float(0) > 0 %}
               {% set maxd = [maxd, md | float if md | float >= 3500 else md | float - 50] | min %}
             {% endif %}
+            {# v3.0: fasebewaking L1. Laden alleen zoveel als er op L1 nog past binnen ems_fase_limiet #}
+            {# AANPASSEN: vervang sensor.p1_meter_power_phase_1 als jouw batterij op een andere fase zit #}
+            {% set l1 = states('sensor.p1_meter_power_phase_1') %}
+            {% if is_number(l1) %}
+              {% set fl = states('input_number.ems_fase_limiet') | float(22) %}
+              {% set maxl = [maxl, fl * 230 - (l1 | float + b)] | min %}
+            {% endif %}
             {% set maxl = [maxl, 0] | max %}
             {% set maxd = [maxd, 0] | max %}
             {% set stap = [states('input_number.ems_stap_w') | float(100), 1] | max %}
             {% set onderhoud = is_state('input_boolean.ems_emhass_onderhoud', 'on') %}
             {% set laadt = laatst | float(0) < 0 %}
-            {# v2.8: laadvloer. Laden met weinig vermogen kost veel verlies (vast verlies van 30-60 W). 0 = uit. #}
+            {# v3.2: laadvloer. Laden met weinig vermogen kost veel verlies (vast verlies van 30-60 W). 0 = uit. #}
             {% set vloer = [states('input_number.ems_laadvloer') | float(0), 0] | max %}
             {% set d = dict(state_attr('sensor.ems_prijzen_markt', 'uren') or []) %}
             {% set nu_t = (now().timestamp() // 3600 * 3600) | int %}
@@ -696,8 +759,12 @@ automation:
               {% set pp = state_attr('sensor.ems_emhass_plan_nu', 'planpunt') | int(1) %}
               {% set rest = 60 - m0 if pp == 0 else 60 %}
               {% set w = [plan * 60 / rest, 0 - maxl] | max if (prijs_ok and (laadt or s < s_max - 10)) else 0 %}
-              {# v2.8: een klein laadplan wordt sneller laden op de laadvloer; het volgende plan houdt daar rekening mee #}
+              {# v3.2: een klein laadplan wordt sneller laden op de laadvloer; het volgende plan houdt daar rekening mee #}
               {% if w < 0 and w > 0 - vloer %}{% set w = 0 - ([vloer, maxl] | min) %}{% endif %}
+              {# v2.9: als onderhoudsladen in het goedkoopste uur actief is, minimaal 1500 W laden (nooit blokkeren door prijs_ok) #}
+              {% if onderhoud and s < 18 and goedkoop %}
+                {% set w = [w, 0 - ([1500, maxl] | min)] | min %}
+              {% endif %}
             {% elif onderhoud and s < 18 and goedkoop %}
               {% set w = 0 - ([1500, maxl] | min) %}
             {% elif is_state('input_boolean.ems_emhass_volg_zon', 'on')
@@ -709,7 +776,7 @@ automation:
             {% if s <= s_min and w > 0 %}{% set w = 0 %}{% endif %}
             {% if s >= s_max and w < 0 %}{% set w = 0 %}{% endif %}
             {% set r = ((w / stap) | round(0) | int * stap) | int %}
-            {# v2.6: na afronden nooit boven de grens van de Anker #}
+            {# v2.6: na afronden nooit boven de grens van de Anker (v3.0: en van fase L1) #}
             {% if r < 0 - maxl %}{% set r = 0 - ((maxl / stap) | int * stap) | int %}{% endif %}
             {% if r > maxd %}{% set r = ((maxd / stap) | int * stap) | int %}{% endif %}
             {{ r }}

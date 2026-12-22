@@ -146,15 +146,18 @@ template:
         unit_of_measurement: "€/kWh"
         state: "{{ states('sensor.unit_load_cost') }}"
         attributes:
-          # Zelfde all-in formule als prijs_in in ems_emhass.yaml (beursprijs + btw + energiebelasting + inkoopvergoeding).
-          # AANPASSEN: dezelfde getallen als in ems_emhass.yaml.
+          # Zelfde all-in formule als prijs_in in ems_emhass.yaml. Pas de getallen in BEIDE bestanden aan.
+          # AANPASSEN: dezelfde tariefvariabelen als bovenin prijs_in in ems_emhass.yaml.
           allin: >
+            {% set eb26 = 0.11085 %}{# energiebelasting 2026, €/kWh incl. btw #}
+            {% set iv26 = 0.01989 %}{# inkoopvergoeding 2026, €/kWh incl. btw #}
+            {% set iv27 = 0.01936 %}{# inkoopvergoeding 2027, €/kWh incl. btw #}
             {% set eb27 = states('input_number.ems_emhass_energiebelasting_2027') | float(0) %}
-            {% set eb27 = eb27 if eb27 > 0.01 else 0.11085 %}
+            {% set eb27 = eb27 if eb27 > 0.01 else eb26 %}
             {% set ns = namespace(o=[]) %}
             {% for t, m in state_attr('sensor.ems_prijzen_markt', 'uren') or [] %}
               {% set oud = (t | timestamp_custom('%Y') | int) < 2027 %}
-              {% set prijs = m * 1.21 + (0.11085 + 0.01989 if oud else eb27 + 0.01936) %}
+              {% set prijs = m * 1.21 + (eb26 + iv26 if oud else eb27 + iv27) %}
               {% set ns.o = ns.o + [{'t': (t | timestamp_local), 'v': prijs | round(4)}] %}
             {% endfor %}
             {{ ns.o }}
