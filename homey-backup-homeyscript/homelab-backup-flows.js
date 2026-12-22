@@ -10,10 +10,12 @@
 // Resultaat: één commit per run met wijzigingen in
 //   homey/flows/standard/<naam>__<id8>.json
 //   homey/flows/advanced/<naam>__<id8>.json
+//   homey/inventory/{devices,zones,variables,apps,folders}.json  (als INCLUDE_INVENTORY = true)
 // Geen wijzigingen = geen commit.
 
 const REPO = 'JOUW-GEBRUIKER/JOUW-REPO';
 const BRANCH = 'main';
+const INCLUDE_INVENTORY = true;
 const API = `https://api.github.com/repos/${REPO}`;
 
 const REDACT_KEYS = ['webhook_id', 'token', 'access_token', 'password', 'api_key', 'apikey', 'secret', 'client_secret', 'pin'];
@@ -78,11 +80,62 @@ function filesFor(kind, flows) {
   }));
 }
 
+function byId(a, b) {
+  return String(a.id || '').localeCompare(String(b.id || ''));
+}
+
+function pick(obj, keys) {
+  const out = {};
+  for (const k of keys) {
+    if (obj && obj[k] !== undefined) out[k] = obj[k];
+  }
+  return out;
+}
+
+function summarizeDevice(d) {
+  const caps = {};
+  const srcCaps = d.capabilitiesObj || {};
+  for (const capId of Object.keys(srcCaps).sort()) {
+    // Live waarde & lastUpdated weglaten zodat sensoren geen dagelijkse diffs geven
+    caps[capId] = pick(srcCaps[capId], ['id', 'title', 'type', 'getable', 'setable', 'units', 'min', 'max', 'step', 'values']);
+  }
+  return clean({
+    ...pick(d, ['id', 'name', 'zone', 'class', 'driverId', 'driverUri', 'capabilities']),
+    capabilitiesObj: caps,
+  });
+}
+
+async function inventoryFiles() {
+  const [devices, zones, variables, apps, folders] = await Promise.all([
+    Homey.devices.getDevices().catch(() => ({})),
+    Homey.zones.getZones().catch(() => ({})),
+    Homey.logic.getVariables().catch(() => ({})),
+    Homey.apps.getApps().catch(() => ({})),
+    Homey.flow.getFlowFolders().catch(() => ({})),
+  ]);
+
+  const items = [
+    ['devices', Object.values(devices).map(summarizeDevice).sort(byId)],
+    ['zones', Object.values(zones).map((z) => clean(pick(z, ['id', 'name', 'parent', 'icon']))).sort(byId)],
+    // Variabele-waarden weglaten (voorkomt ruis én voorkomt dat eventuele geheimen in tekstvariabelen lekken)
+    ['variables', Object.values(variables).map((v) => clean(pick(v, ['id', 'name', 'type']))).sort(byId)],
+    ['apps', Object.values(apps).map((a) => clean(pick(a, ['id', 'name', 'version', 'enabled', 'ready', 'channel']))).sort(byId)],
+    ['folders', Object.values(folders).map((f) => clean(pick(f, ['id', 'name', 'parent']))).sort(byId)],
+  ];
+
+  return items.map(([name, data]) => ({
+    path: `homey/inventory/${name}.json`,
+    content: JSON.stringify(data, null, 2) + '\n',
+  }));
+}
+
 // ---------------------------------------------------------------- export
 
 const standard = await Homey.flow.getFlows();
 const advanced = await Homey.flow.getAdvancedFlows();
-const files = [...filesFor('standard', standard), ...filesFor('advanced', advanced)];
+const flowFiles = [...filesFor('standard', standard), ...filesFor('advanced', advanced)];
+const invFiles = INCLUDE_INVENTORY ? await inventoryFiles() : [];
+const files = [...flowFiles, ...invFiles];
 const wanted = new Set(files.map((f) => f.path));
 
 // Huidige stand van de repo
@@ -91,9 +144,9 @@ const headSha = ref.object.sha;
 const head = await gh('GET', `/git/commits/${headSha}`);
 const baseTree = await gh('GET', `/git/trees/${head.tree.sha}?recursive=1`);
 
-// Flows die op Homey verwijderd zijn, ook uit de repo halen
+// Bestanden die op Homey verwijderd zijn, ook uit de repo halen
 const deletions = baseTree.tree
-  .filter((e) => e.type === 'blob' && /^homey\/flows\/(standard|advanced)\/.+\.json$/.test(e.path))
+  .filter((e) => e.type === 'blob' && /^homey\/(flows\/(standard|advanced)|inventory)\/.+\.json$/.test(e.path))
   .filter((e) => !wanted.has(e.path))
   .map((e) => ({ path: e.path, mode: '100644', type: 'blob', sha: null }));
 
@@ -106,18 +159,18 @@ const tree = await gh('POST', '/git/trees', {
 });
 
 if (tree.sha === head.tree.sha) {
-  log(`Geen wijzigingen (${files.length} flows).`);
+  log(`Geen wijzigingen (${flowFiles.length} flows, ${invFiles.length} inventory-bestanden).`);
   return 'geen wijzigingen';
 }
 
 const date = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' });
 const commit = await gh('POST', '/git/commits', {
-  message: `backup homey: ${date} (${files.length} flows, ${deletions.length} verwijderd)`,
+  message: `backup homey: ${date} (${flowFiles.length} flows, ${invFiles.length} inventory, ${deletions.length} verwijderd)`,
   tree: tree.sha,
   parents: [headSha],
   author: { name: 'homey-backup', email: 'homey-backup@users.noreply.github.com', date: new Date().toISOString() },
 });
 await gh('PATCH', `/git/refs/heads/${BRANCH}`, { sha: commit.sha });
 
-log(`Gepusht: ${commit.sha.slice(0, 7)} (${files.length} flows, ${deletions.length} verwijderd)`);
+log(`Gepusht: ${commit.sha.slice(0, 7)} (${flowFiles.length} flows, ${invFiles.length} inventory, ${deletions.length} verwijderd)`);
 return commit.sha.slice(0, 7);

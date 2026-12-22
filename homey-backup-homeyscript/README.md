@@ -7,6 +7,7 @@ Homey heeft geen versiebeheer voor flows. Pas je een flow aan en gaat er iets mi
 ## Wat het doet
 
 - Haalt alle standard- en advanced flows op (`Homey.flow.getFlows()` / `getAdvancedFlows()`).
+- Exporteert (met `INCLUDE_INVENTORY = true`) ook je apparaten, zones, logica-variabelen, apps en flow-mappen zonder live sensorwaarden of variabele-inhoud — zodat er geen ruis-commits ontstaan en je toch alle ID's en capabilities hebt.
 - Lakt geheimen weg (`webhook_id`, `token`, `password`, `api_key`, ...) en laat velden weg die elke run veranderen.
 - Maakt **één commit** via de GitHub API (Git Data API). Geen wijzigingen betekent geen commit.
 - Flows die je op de Homey verwijdert, verdwijnen ook uit de repo.
@@ -15,6 +16,11 @@ Resultaat in je repo:
 ```
 homey/flows/standard/<naam>__<id>.json
 homey/flows/advanced/<naam>__<id>.json
+homey/inventory/devices.json
+homey/inventory/zones.json
+homey/inventory/variables.json
+homey/inventory/apps.json
+homey/inventory/folders.json
 ```
 
 ## Installatie (±10 minuten)
