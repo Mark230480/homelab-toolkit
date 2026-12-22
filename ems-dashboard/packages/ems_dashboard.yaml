@@ -132,7 +132,9 @@ template:
 
   - triggers:
       - trigger: state
-        entity_id: sensor.ems_prijzen_markt
+        entity_id:
+          - sensor.ems_prijzen_markt
+          - sensor.unit_load_cost
       - trigger: time_pattern
         hours: "/1"
       - trigger: homeassistant
@@ -144,7 +146,8 @@ template:
         unique_id: ems_prijzen_grafiek
         icon: mdi:currency-eur
         unit_of_measurement: "€/kWh"
-        state: "{{ states('sensor.unit_load_cost') }}"
+        availability: "{{ is_number(states('sensor.unit_load_cost')) }}"
+        state: "{{ states('sensor.unit_load_cost') | float(none) }}"
         attributes:
           # Zelfde all-in formule als prijs_in in ems_emhass.yaml (beursprijs + btw + energiebelasting + inkoopvergoeding).
           # AANPASSEN: dezelfde getallen als in ems_emhass.yaml.
