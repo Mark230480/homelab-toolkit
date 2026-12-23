@@ -28,6 +28,7 @@ Gebouwd en dagelijks in gebruik met een **Anker SOLIX Solarbank Max AC**, zonnep
 | `ems_brein.yaml` | Een eenvoudig regels-brein als terugval (goedkoop laden, duur ontladen), alleen rekenwerk. |
 | `ems_verbruik.yaml` | Leert je dagverbruik (gemiddelde over 14 dagen). |
 | `ems_bewaking.yaml` | Waarschuwt (push en HA-melding) als het plan oud wordt, de batterij niet reageert of HA het plan niet volgt. |
+| `ems_resultaat.yaml` | Optioneel, alleen meten: lopend euro-resultaat van de batterij (dag/maand/jaar) en gemeten rond-trip-rendement (%). |
 
 ## Belangrijke ontwerpkeuzes (lessen uit de praktijk)
 
@@ -38,9 +39,11 @@ Gebouwd en dagelijks in gebruik met een **Anker SOLIX Solarbank Max AC**, zonnep
 - **Slijtagekosten meegeven** (3 ct/kWh), zodat EMHASS geen ritjes plant die netto niets opleveren.
 - **Laad- en ontlaadrendement meegeven** (0,9 per kant, ~81% heen en terug, zelf gemeten). EMHASS rekent anders met 0,95 per kant en plant dan ritjes die het verlies niet terugverdienen.
 - **Prijsslot:** na ontladen op een duur moment niet meteen bijladen, maar pas in een goedkoop uur.
-- **Onderhoudsladen:** onder 12% SOC laden tot 18%, in het goedkoopste uur, of direct onder 8%.
+- **Onderhoudsladen:** onder 12% SOC laden tot 18%, in het goedkoopste uur (minimaal 1500 W, nooit geblokkeerd door een klein laadplan of het prijsslot), of direct onder 8%.
+- **Wachten op het nieuwe uurplan:** op het hele uur wacht de sturing maximaal 90 seconden op het nieuwe uurplan en houdt ondertussen de laatste opdracht vast. Blijft het uit, dan gaat de sturing na 90 s verder met het oude plan.
+- **Fasebewaking L1** (`input_number.ems_fase_limiet`, standaard 22 A, en `sensor.ems_fase_l1_laadruimte`): begrenst elke vorm van laden (plan, onderhoudsladen, zonoverschot) zodat de fase waarop de batterij zit niet overbelast raakt. Ontladen wordt niet begrensd. Ontbreekt de fase-sensor (`sensor.p1_meter_power_phase_1`), dan geldt alleen de gewone laadgrens.
 - **Morgenprijzen pas na 14:05 ophalen:** eerder bestaan ze niet en krijg je foutmeldingen.
-- **Zonder salderen vanaf 2027:** de terugleververgoeding gaat automatisch mee.
+- **Zonder salderen vanaf 2027:** de terugleververgoeding gaat automatisch mee. Alle tarieven staan als variabelen bovenin `prijs_in` en `prijs_uit` (`eb26`, `iv26`, `iv27`, `tk26`, `tk27`).
 - **Laadvloer** (`input_number.ems_laadvloer`, advies 500 W): laden met weinig vermogen kost veel verlies. Gemeten op dezelfde batterij: 200 W haalt ~79% rendement, 1000-2000 W ~92%. Zonoverschot laden start pas boven de laadvloer, en een klein laadplan wordt laden op de laadvloer. 0 = uit. Idee en metingen van maxxie85.
 - **48 uur vooruit plannen** (`input_number.ems_emhass_horizon`, 24 of 48): zo ziet EMHASS ook een goedkoop weekend na dure werkdagen. Prijzen die nog niet bekend zijn, worden gevuld met dezelfde uren van gisteren. Elk kwartier komt er een nieuw plan, dus de echte prijzen nemen het vanzelf over.
 
@@ -71,7 +74,7 @@ Zie [`tests/`](tests/README.md).
 3. Pas in `ems_uitvoer.yaml` de drie batterij-entiteiten aan (modus, richting, vermogen). Die verschillen per merk.
 4. Vervang `notify.mobile_app_jouw_telefoon` door de notify-service van je telefoon.
 5. Zet in `secrets.yaml` je `emhass_bearer` en het `energyzero_config_entry` van je EnergyZero-integratie (zie [`secrets.example.yaml`](secrets.example.yaml)).
-6. **Contractprijzen:** in `ems_emhass.yaml` staan bij `AANPASSEN` de energiebelasting, inkoopvergoeding en terugleverkosten van het oorspronkelijke contract. Vervang ze door die van jouw leverancier, anders rekent EMHASS met verkeerde prijzen.
+6. **Contractprijzen en fase-sensor:** in `ems_emhass.yaml` staan bij `AANPASSEN` de tariefvariabelen (`eb26`, `iv26`, `iv27`, `tk26`, `tk27`) van het oorspronkelijke contract (houd ze gelijk in `ems_resultaat.yaml` en `ems_dashboard.yaml`). Vervang ze door die van jouw leverancier. Zit jouw batterij op een andere fase dan L1 of heet je P1-fasesensor anders, pas dan ook `sensor.p1_meter_power_phase_1` aan in `ems_emhass.yaml`.
 7. Stel de waarden in `ems_helpers.yaml` in via je dashboard: batterijcapaciteit, SOC min/max, max. vermogen.
 8. Laat het verbruiksprofiel een paar weken leren. Het startprofiel is een algemeen voorbeeld.
 9. Kijk eerst mee met de sturing **uit**, en zet hem daarna aan.
