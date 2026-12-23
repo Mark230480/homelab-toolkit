@@ -1,0 +1,192 @@
+# Home Assistant dashboard: Gas & Hybride (Sections-weergave + Grafana-tab).
+# Gebruikt alleen standaard Home Assistant-kaarten (geen HACS-kaarten nodig).
+# Vereist: packages/mindergas_hybride.yaml.
+#
+# AANPASSEN:
+#  - Vervang climate.thermostaat_binnen door jouw eigen thermostaat-entiteit.
+#  - Vervang sensor.stroomprijzen_current_electricity_market_price, sensor.gas_market_price_current_hour_market_price,
+#    sensor.gas_gebruik, sensor.gas_meter_gas en sensor.buitentemperatuur door jouw eigen sensoren.
+#  - Vervang http://192.168.x.x:3000 door het adres van jouw Grafana-server (of verwijder het tabblad Grafana
+#    en de snelkoppeling als je geen Grafana gebruikt).
+views:
+  - title: Gas & Hybride
+    path: overzicht
+    icon: mdi:fire-circle
+    type: sections
+    max_columns: 3
+    badges:
+      - entity: sensor.hybride_goedkoopste_verwarming
+        name: Goedkoopst nu
+      - entity: sensor.hybride_besparing_airco_t_o_v_cv
+        name: Besparing
+      - entity: sensor.buitentemperatuur
+        name: Buiten
+      - entity: sensor.gas_gebruik
+        name: Gas vandaag
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Advies nu (Airco vs CV)
+            heading_style: title
+            icon: mdi:scale-balance
+          - type: tile
+            entity: sensor.hybride_goedkoopste_verwarming
+            name: Goedkoopst verwarmen op dit moment
+            color: green
+            grid_options:
+              columns: 12
+              rows: 1
+          - type: tile
+            entity: sensor.hybride_besparing_airco_t_o_v_cv
+            name: Besparing t.o.v. CV
+            color: green
+            grid_options:
+              columns: 6
+              rows: 1
+          - type: tile
+            entity: sensor.hybride_airco_cop_schatting
+            name: Geschatte COP
+            color: orange
+            grid_options:
+              columns: 6
+              rows: 1
+          - type: tile
+            entity: sensor.hybride_warmteprijs_airco
+            name: Airco (€/kWh warmte)
+            color: blue
+            grid_options:
+              columns: 6
+              rows: 1
+          - type: tile
+            entity: sensor.hybride_warmteprijs_cv_ketel
+            name: CV-ketel (€/kWh warmte)
+            color: red
+            grid_options:
+              columns: 6
+              rows: 1
+      - type: grid
+        cards:
+          - type: heading
+            heading: Gasverbruik & Kosten
+            heading_style: title
+            icon: mdi:meter-gas
+          - type: tile
+            entity: sensor.gas_gebruik
+            name: Gas vandaag
+            color: amber
+            grid_options:
+              columns: 6
+              rows: 1
+          - type: tile
+            entity: sensor.hybride_gaskosten_vandaag
+            name: Gaskosten vandaag
+            color: amber
+            grid_options:
+              columns: 6
+              rows: 1
+          - type: tile
+            entity: sensor.gas_meter_gas
+            name: Gasmeterstand
+            grid_options:
+              columns: 6
+              rows: 1
+          - type: tile
+            entity: sensor.buitentemperatuur
+            name: Buitentemperatuur
+            grid_options:
+              columns: 6
+              rows: 1
+          - type: tile
+            entity: climate.thermostaat_binnen
+            name: Thermostaat binnen
+            grid_options:
+              columns: 12
+              rows: 1
+          - type: shortcut
+            label: CV-ketel en gasverbruik (Grafana)
+            icon: mdi:chart-box-outline
+            tap_action:
+              action: url
+              url_path: http://192.168.x.x:3000/d/cv-ketel-gas/cv-ketel-en-gasverbruik
+            grid_options:
+              columns: 12
+              rows: 1
+      - type: grid
+        cards:
+          - type: heading
+            heading: Live prijzen & Instellingen
+            heading_style: title
+            icon: mdi:tune-variant
+          - type: tile
+            entity: sensor.stroomprijzen_current_electricity_market_price
+            name: Stroomprijs all-in
+            grid_options:
+              columns: 6
+              rows: 1
+          - type: tile
+            entity: sensor.hybride_gasprijs_all_in
+            name: Gasprijs all-in
+            grid_options:
+              columns: 6
+              rows: 1
+          - type: entities
+            entities:
+              - entity: sensor.gas_market_price_current_hour_market_price
+                name: Gas basisprijs
+              - entity: input_number.hybride_gas_opslag_m3
+                name: Gas opslag / energiebelasting
+              - entity: input_number.hybride_ketel_rendement
+                name: CV-ketel rendement
+              - entity: input_number.hybride_gas_verbrandingswaarde
+                name: Verbrandingswaarde (kWh/m³)
+            grid_options:
+              columns: 12
+              rows: 4
+      - type: grid
+        column_span: 2
+        cards:
+          - type: heading
+            heading: Warmteprijs Airco vs CV (24 uur)
+            heading_style: title
+            icon: mdi:chart-line
+          - type: history-graph
+            hours_to_show: 24
+            entities:
+              - entity: sensor.hybride_warmteprijs_airco
+                name: Airco (€/kWh)
+                color: "#2196f3"
+              - entity: sensor.hybride_warmteprijs_cv_ketel
+                name: CV-ketel (€/kWh)
+                color: "#f44336"
+            grid_options:
+              columns: 12
+              rows: 4
+      - type: grid
+        column_span: 1
+        cards:
+          - type: heading
+            heading: Gasverbruik & Buitentemperatuur (48 uur)
+            heading_style: title
+            icon: mdi:chart-areaspline
+          - type: history-graph
+            hours_to_show: 48
+            entities:
+              - entity: sensor.gas_gebruik
+                name: Gas dag (m³)
+                color: "#ff9800"
+              - entity: sensor.buitentemperatuur
+                name: Buiten (°C)
+                color: "#03a9f4"
+            grid_options:
+              columns: 12
+              rows: 4
+  - title: Grafana
+    path: grafana
+    icon: mdi:chart-box-outline
+    type: panel
+    cards:
+      - type: iframe
+        title: CV-ketel en gasverbruik (Grafana)
+        url: http://192.168.x.x:3000/d/cv-ketel-gas/cv-ketel-en-gasverbruik?from=now-7d&to=now&timezone=Europe%2FAmsterdam&refresh=5m&kiosk
+        aspect_ratio: 100%

@@ -1,0 +1,177 @@
+# packages/mindergas_hybride.yaml
+# MinderGas.nl dagelijkse upload + Hybride verwarming break-even (Airco vs CV-ketel).
+#
+# Berekent op basis van actuele stroom- en gasprijzen en de buitentemperatuur (COP-schatting)
+# wat op dit moment per kWh warmte het goedkoopst verwarmt: airco of CV-ketel.
+#
+# AANPASSEN (vervang door de entiteiten uit jouw eigen Home Assistant):
+#  - sensor.gas_market_price_current_hour_market_price  (dynamische gasprijs, bijv. EnergyZero)
+#  - sensor.stroomprijzen_current_electricity_market_price (all-in stroomprijs, bijv. ENTSO-e / EnergyZero)
+#  - sensor.buitentemperatuur                           (buitentemperatuur in °C)
+#  - sensor.gas_meter_gas                               (cumulatieve gasmeterstand van je P1-meter in m³)
+#  - sensor.gas_gebruik                                 (dagelijks gasverbruik in m³, bijv. via utility_meter)
+#  - notify.mobile_app_jouw_telefoon                    (notify-service van je telefoon)
+#
+# Vereist in secrets.yaml (zie secrets.example.yaml) als je MinderGas.nl gebruikt:
+#   mindergas_token: <API-token uit je MinderGas.nl-account>
+
+rest_command:
+  mindergas_post:
+    url: "https://www.mindergas.nl/api/meter_readings"
+    method: POST
+    headers:
+      AUTH-TOKEN: !secret mindergas_token
+      Content-Type: "application/json"
+    payload: '{"date": "{{ date }}", "reading": {{ reading }}}'
+
+input_number:
+  hybride_gas_opslag_m3:
+    name: "Hybride - Gas opslag / energiebelasting per m³"
+    min: 0
+    max: 1.5
+    step: 0.01
+    initial: 0.70
+    unit_of_measurement: "€/m³"
+    icon: mdi:cash-plus
+    mode: box
+
+  hybride_ketel_rendement:
+    name: "Hybride - CV-ketel rendement"
+    min: 0.70
+    max: 1.05
+    step: 0.01
+    initial: 0.90
+    unit_of_measurement: "ratio"
+    icon: mdi:fire
+    mode: box
+
+  hybride_gas_verbrandingswaarde:
+    name: "Hybride - Gas energie-inhoud (kWh/m³)"
+    min: 8.5
+    max: 11.5
+    step: 0.01
+    initial: 9.77
+    unit_of_measurement: "kWh/m³"
+    icon: mdi:meter-gas
+    mode: box
+
+template:
+  - sensor:
+      - name: "Hybride - Gasprijs all-in"
+        unique_id: hybride_gasprijs_all_in
+        unit_of_measurement: "€/m³"
+        state_class: measurement
+        icon: mdi:meter-gas-outline
+        availability: "{{ has_value('sensor.gas_market_price_current_hour_market_price') }}"
+        state: "{{ ((states('sensor.gas_market_price_current_hour_market_price') | float(0)) + (states('input_number.hybride_gas_opslag_m3') | float(0.70))) | round(3) }}"
+
+      - name: "Hybride - Airco COP schatting"
+        unique_id: hybride_airco_cop_schatting
+        state_class: measurement
+        icon: mdi:heat-pump-outline
+        availability: "{{ has_value('sensor.buitentemperatuur') }}"
+        state: >-
+          {% set t = states('sensor.buitentemperatuur') | float(5) %}
+          {% if t <= -10 %}2.0
+          {% elif t <= -5 %}{{ (2.0 + (t + 10) * 0.08) | round(2) }}
+          {% elif t <= 0 %}{{ (2.4 + (t + 5) * 0.08) | round(2) }}
+          {% elif t <= 7 %}{{ (2.8 + t * 0.09) | round(2) }}
+          {% elif t <= 15 %}{{ (3.43 + (t - 7) * 0.09) | round(2) }}
+          {% else %}4.2{% endif %}
+
+      - name: "Hybride - Warmteprijs Airco"
+        unique_id: hybride_warmteprijs_airco
+        unit_of_measurement: "€/kWh"
+        state_class: measurement
+        icon: mdi:air-conditioner
+        availability: "{{ has_value('sensor.stroomprijzen_current_electricity_market_price') and has_value('sensor.hybride_airco_cop_schatting') }}"
+        state: "{{ ((states('sensor.stroomprijzen_current_electricity_market_price') | float(0)) / (states('sensor.hybride_airco_cop_schatting') | float(3.0))) | round(4) }}"
+
+      - name: "Hybride - Warmteprijs CV-ketel"
+        unique_id: hybride_warmteprijs_cv
+        unit_of_measurement: "€/kWh"
+        state_class: measurement
+        icon: mdi:water-boiler
+        availability: "{{ has_value('sensor.hybride_gasprijs_all_in') }}"
+        state: "{{ ((states('sensor.hybride_gasprijs_all_in') | float(0)) / ((states('input_number.hybride_gas_verbrandingswaarde') | float(9.77)) * (states('input_number.hybride_ketel_rendement') | float(0.90)))) | round(4) }}"
+
+      - name: "Hybride - Goedkoopste verwarming"
+        unique_id: hybride_goedkoopste_verwarming
+        icon: mdi:scale-balance
+        availability: "{{ has_value('sensor.hybride_warmteprijs_airco') and has_value('sensor.hybride_warmteprijs_cv_ketel') }}"
+        state: "{{ 'Airco' if (states('sensor.hybride_warmteprijs_airco') | float(0)) < (states('sensor.hybride_warmteprijs_cv_ketel') | float(0)) else ('CV-ketel' if (states('sensor.hybride_warmteprijs_cv_ketel') | float(0)) < (states('sensor.hybride_warmteprijs_airco') | float(0)) else 'Gelijk') }}"
+        attributes:
+          verschil_pct: "{{ (((states('sensor.hybride_warmteprijs_cv_ketel') | float(0) - states('sensor.hybride_warmteprijs_airco') | float(0)) / (states('sensor.hybride_warmteprijs_cv_ketel') | float(1))) * 100) | round(1) }}"
+
+      - name: "Hybride - Besparing Airco t.o.v. CV"
+        unique_id: hybride_besparing_pct
+        unit_of_measurement: "%"
+        state_class: measurement
+        icon: mdi:percent-outline
+        availability: "{{ has_value('sensor.hybride_warmteprijs_airco') and has_value('sensor.hybride_warmteprijs_cv_ketel') }}"
+        state: "{{ (((states('sensor.hybride_warmteprijs_cv_ketel') | float(0) - states('sensor.hybride_warmteprijs_airco') | float(0)) / (states('sensor.hybride_warmteprijs_cv_ketel') | float(1))) * 100) | round(1) }}"
+
+      - name: "Hybride - Gaskosten vandaag"
+        unique_id: hybride_gaskosten_vandaag
+        unit_of_measurement: "€"
+        device_class: monetary
+        state_class: total
+        icon: mdi:currency-eur
+        availability: "{{ has_value('sensor.gas_gebruik') and has_value('sensor.hybride_gasprijs_all_in') }}"
+        state: "{{ ((states('sensor.gas_gebruik') | float(0)) * (states('sensor.hybride_gasprijs_all_in') | float(0))) | round(2) }}"
+
+automation:
+  - id: mindergas_dagelijkse_upload
+    alias: "MinderGas - Dagelijkse upload (00:05)"
+    description: "Stuurt elke nacht de cumulatieve P1-gasmeterstand van gisteren naar MinderGas.nl."
+    triggers:
+      - trigger: time
+        at: "00:05:00"
+    conditions:
+      - condition: template
+        value_template: "{{ has_value('sensor.gas_meter_gas') and (states('sensor.gas_meter_gas') | float(0)) > 0 }}"
+    actions:
+      - action: rest_command.mindergas_post
+        data:
+          date: "{{ (now() - timedelta(days=1)).strftime('%Y-%m-%d') }}"
+          reading: "{{ states('sensor.gas_meter_gas') | float }}"
+    mode: single
+
+  - id: gas_sluimerverbruik_warme_dag
+    alias: "MinderGas - Melding hoog gasverbruik op warme dag"
+    description: "Waarschuwt om 20:00 als er op een warme dag (>= 15 °C) toch veel gas (> 2,5 m³) is verbruikt."
+    triggers:
+      - trigger: time
+        at: "20:00:00"
+    conditions:
+      - condition: numeric_state
+        entity_id: sensor.buitentemperatuur
+        above: 15
+      - condition: numeric_state
+        entity_id: sensor.gas_gebruik
+        above: 2.5
+    actions:
+      - action: notify.mobile_app_jouw_telefoon
+        continue_on_error: true
+        data:
+          title: "Hoog gasverbruik"
+          message: "Vandaag is {{ states('sensor.gas_gebruik') }} m³ gas verbruikt terwijl het buiten {{ states('sensor.buitentemperatuur') }} °C is. Controleer CV-ketel of radiatorkranen."
+    mode: single
+
+  - id: hybride_weekoverzicht_zondag
+    alias: "Hybride verwarming - Wekelijkse statusmelding (zondag 20:00)"
+    description: "Stuurt elke zondagavond een korte samenvatting van gasverbruik en wat nu het goedkoopst verwarmt."
+    triggers:
+      - trigger: time
+        at: "20:00:00"
+    conditions:
+      - condition: time
+        weekday:
+          - sun
+    actions:
+      - action: notify.mobile_app_jouw_telefoon
+        continue_on_error: true
+        data:
+          title: "Gas & Hybride overzicht"
+          message: "Vandaag: {{ states('sensor.gas_gebruik') }} m³ gas (€ {{ states('sensor.hybride_gaskosten_vandaag') }}). Nu het goedkoopst: {{ states('sensor.hybride_goedkoopste_verwarming') }} (airco € {{ states('sensor.hybride_warmteprijs_airco') }}/kWh vs cv € {{ states('sensor.hybride_warmteprijs_cv_ketel') }}/kWh, COP {{ states('sensor.hybride_airco_cop_schatting') }} bij {{ states('sensor.buitentemperatuur') }} °C)."
+    mode: single
