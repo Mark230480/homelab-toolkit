@@ -1,4 +1,7 @@
-# packages/ems_bewaking.yaml  (versie 1.3, 09-12-2026)
+# packages/ems_bewaking.yaml  (versie 1.4, 24-12-2026)
+# Nieuw in 1.4:
+#  - Bewaking 2 (batterij reageert niet): wachttijd van 3 naar 10 minuten verhoogd. Bij lage SOC/koude start
+#    begrenst de batterij het laadvermogen soms ~9 minuten voordat hij opschaalt naar het gevraagde vermogen.
 # Nieuw in 1.3 (hoort bij ems_emhass v2.2):
 #  - Bewaking 1 (plan wordt oud): pas na 10 minuten sinds EMHASS aan is gezet en 2 minuten achter elkaar waar
 #    (geen valse melding direct na het aanzetten of een herstart).
@@ -50,7 +53,7 @@ automation:
             ttl: 0
             priority: high
 
-  # 2. De batterij doet iets anders dan HA vraagt (meer dan 300 W verschil, 3 minuten lang).
+  # 2. De batterij doet iets anders dan HA vraagt (meer dan 300 W verschil, 10 minuten lang).
   #    Niet bij SOC-grenzen: daar stopt de batterij zelf.
   - id: ems_bewaking_batterij_reageert_niet
     alias: "EMS bewaking: batterij reageert niet op HA"
@@ -69,7 +72,7 @@ automation:
              and (batt - laatst) | abs > 300
              and not (laatst < 0 and soc >= soc_max - 1)
              and not (laatst > 0 and soc <= soc_min + 1) }}
-        for: "00:03:00"
+        for: "00:10:00"
     actions:
       - variables:
           tekst: >
