@@ -6,8 +6,8 @@ Controleert alle tekstbestanden op:
 - e-mailadressen (behalve noreply-adressen)
 - tokens en sleutels (GitHub, JWT/HA-token, Bearer, lange willekeurige codes)
 - webhook-ID's, wachtwoorden en inloggegevens in URL's
-- MAC-adressen, GPS-coördinaten, telefoon-ID's (notify.mobile_app_...)
-- ID's van eigen Home Assistant-integraties (ULID, bijv. config_entry)
+- MAC-adressen, GPS-coördinaten, telefoon-ID's (notify/device_tracker.mobile_app_...)
+- ID's van eigen Home Assistant-integraties (ULID, hardcoded config_entry) en batterij-serienummers in entiteit-ID's
 - e-mailadressen in de git-geschiedenis (auteur en committer van elke commit)
 - alles hierboven ook in de INHOUD van oude commits (wat ooit is toegevoegd blijft in git staan)
 
@@ -47,8 +47,10 @@ CHECKS = [
     ("wachtwoord", re.compile(r"(?:password|passwd|wachtwoord|api_?key|secret)\s*[:=]\s*['\"]?[^\s'\"#!$<{]{6,}", re.IGNORECASE)),
     ("MAC-adres", re.compile(r"\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\b", re.IGNORECASE)),
     ("GPS-coördinaat", re.compile(r"(?:latitude|longitude)\s*[:=]\s*-?\d{1,3}\.\d{3,}", re.IGNORECASE)),
-    ("telefoon-ID", re.compile(r"notify\.mobile_app_(?!jouw_telefoon)[a-z0-9_]+")),
+    ("telefoon-ID", re.compile(r"(?:notify|device_tracker)\.mobile_app_(?!jouw_telefoon)[a-z0-9_]+")),
+    ("HA config_entry", re.compile(r"config_entry\s*[:=]\s*['\"]?(?!<REDACTED>|!secret\b)[A-Za-z0-9_-]{12,}")),
     ("HA-ID (ULID)", re.compile(r"\b[0-7][0-9A-HJKMNP-TV-Z]{25}\b")),
+    ("Anker serienummer-ID", re.compile(r"anker_solix_[a-z0-9_]*_\d{3,}_")),
     ("lange willekeurige code", re.compile(r"\b(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Z])(?=[A-Za-z0-9]*[a-z])[A-Za-z0-9]{28,}\b")),
 ]
 

@@ -128,6 +128,7 @@ async def ems(hass: HomeAssistant):
         emhass: bool = False,
         automations: tuple[str, ...] = (),
         extra_sensoren: tuple[str, ...] = (),
+        ophaal_sensoren: tuple[str, ...] = (),
     ) -> Batterij:
         helpers = laad_package("ems_helpers")
         uitvoer = laad_package("ems_uitvoer")
@@ -139,7 +140,12 @@ async def ems(hass: HomeAssistant):
             templates += laad_package("ems_brein")["template"]
         if emhass:
             em = laad_package("ems_emhass")
-            for domein in ("input_boolean", "input_number", "input_text"):
+            for domein in (
+                "input_boolean",
+                "input_number",
+                "input_select",
+                "input_text",
+            ):
                 config.setdefault(domein, {}).update(em.get(domein, {}))
             # Alleen het stukje dat het plan leest ("EMS EMHASS plan nu"); het ophalen van prijzen en
             # het aanroepen van EMHASS zelf (internet) laten we weg.
@@ -151,6 +157,12 @@ async def ems(hass: HomeAssistant):
                 ]
                 if sensoren and "trigger" not in blok and "triggers" not in blok:
                     templates.append({"sensor": sensoren})
+                # Sensoren die zelf iets ophalen (jeroen.nl): het hele blok, met een nep-antwoord uit de test
+                elif any(
+                    s.get("unique_id") in ophaal_sensoren
+                    for s in blok.get("sensor", [])
+                ):
+                    templates.append(blok)
             alle_automations += em.get("automation", [])
 
         config["template"] = templates
@@ -231,6 +243,7 @@ async def herbereken(hass: HomeAssistant) -> None:
         "sensor.ems_gewenste_modus",
         "sensor.ems_gewenst_vermogen",
         "sensor.ems_emhass_plan_nu",
+        "sensor.ems_fase_l1_laadruimte",
     ]
     bestaand = [e for e in volgorde if hass.states.get(e) is not None]
     for entiteit in bestaand:

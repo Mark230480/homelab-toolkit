@@ -44,7 +44,7 @@ Op een dag dat de batterij uit het net laadt, is de batterijbesparing negatief. 
 ## Goed om te weten
 
 - **Prijzen:** de all-in prijs in `ems_dashboard.yaml` gebruikt dezelfde getallen als `ems_emhass.yaml` (energiebelasting, inkoopvergoeding). Pas je die daar aan, doe het dan hier ook.
-- **Grafiek:** een stippellijn bij de prijs betekent dat die prijs nog niet bekend is. Het EMS vult zo'n uur met de prijs van hetzelfde uur gisteren.
+- **Grafiek:** een stippellijn bij de prijs betekent dat die prijs nog niet bekend is. Het EMS vult zo'n uur met de prijs van hetzelfde uur gisteren, of met een voorspelling als je die aanzet.
 - **Knop "Sturing"** zet `input_boolean.ems_emhass_actief` aan of uit. Uit betekent dat het regels-brein het overneemt. **Knop "Planning"** zet het elk kwartier berekenen van het plan aan of uit.
 - **Schuif "Minimum laadniveau":** dit is `input_number.ems_soc_min`. EMHASS plant nooit onder deze waarde. Na een wijziging maakt HA binnen een paar seconden een nieuw plan. Anders dan bij maxxie85 verandert deze schuif **niet** de instellingen in de Anker zelf.
 - **Niet overgenomen:** de kaart "beste starttijd" voor vaatwasser en wasmachine. Die heeft Home Connect en een slimme stekker op de wasmachine nodig. Kijk bij maxxie85 als je die wel hebt.
